@@ -1,0 +1,202 @@
+package com.example.ui.images
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.net.Uri
+import android.util.Log
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.core.MediaHelper
+import com.example.data.ai.ImageAspectOption
+import com.example.data.ai.OfuqAiRepository
+import com.example.data.local.GeneratedImageEntity
+import com.example.data.local.OfuqLocalRepository
+import com.google.firebase.ai.type.QuotaExceededException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+private const val TAG = "ImageStudioViewModel"
+
+enum class ImageStudioMode(val labelAr: String) {
+    GENERATE("توليد صورة"),
+    EDIT("تعديل صورة")
+}
+
+data class StyleChip(val labelAr: String, val promptSuffix: String)
+
+val IMAGE_STYLE_CHIPS = listOf(
+    StyleChip("واقعي", ", ultra photorealistic, cinematic natural lighting, 8k detail"),
+    StyleChip("سينمائي", ", dramatic cinematic film still, depth of field, moody color grading"),
+    StyleChip("ثلاثي الأبعاد", ", sleek 3D render, octane lighting, smooth materials"),
+    StyleChip("رسم رقمي", ", crisp digital concept art illustration, rich atmosphere"),
+    StyleChip("أنمي", ", vibrant high-quality anime art style, expressive lighting"),
+    StyleChip("شعار حديث", ", minimalist modern flat vector emblem logo, clean dark background")
+)
+
+sealed interface ImageGenUiState {
+    data object Idle : ImageGenUiState
+    data object Loading : ImageGenUiState
+    data class Success(val bitmap: Bitmap, val prompt: String, val isEdited: Boolean) : ImageGenUiState
+    data class Error(val message: String) : ImageGenUiState
+}
+
+class ImageStudioViewModel(
+    application: Application,
+    private val aiRepo: OfuqAiRepository,
+    private val localRepo: OfuqLocalRepository
+) : AndroidViewModel(application) {
+
+    private val _mode = MutableStateFlow(ImageStudioMode.GENERATE)
+    val mode: StateFlow<ImageStudioMode> = _mode.asStateFlow()
+
+    private val _prompt = MutableStateFlow("")
+    val prompt: StateFlow<String> = _prompt.asStateFlow()
+
+    private val _selectedAspect = MutableStateFlow(ImageAspectOption.SQUARE)
+    val selectedAspect: StateFlow<ImageAspectOption> = _selectedAspect.asStateFlow()
+
+    private val _selectedStyle = MutableStateFlow<StyleChip?>(null)
+    val selectedStyle: StateFlow<StyleChip?> = _selectedStyle.asStateFlow()
+
+    private val _sourceBitmap = MutableStateFlow<Bitmap?>(null)
+    val sourceBitmap: StateFlow<Bitmap?> = _sourceBitmap.asStateFlow()
+
+    private val _uiState = MutableStateFlow<ImageGenUiState>(ImageGenUiState.Idle)
+    val uiState: StateFlow<ImageGenUiState> = _uiState.asStateFlow()
+
+    val savedImages: StateFlow<List<GeneratedImageEntity>> = localRepo.generatedImages
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun selectMode(mode: ImageStudioMode) {
+        _mode.value = mode
+        if (_uiState.value is ImageGenUiState.Error) _uiState.value = ImageGenUiState.Idle
+    }
+
+    fun updatePrompt(value: String) {
+        _prompt.value = value
+    }
+
+    fun selectAspect(option: ImageAspectOption) {
+        _selectedAspect.value = option
+    }
+
+    fun toggleStyle(chip: StyleChip) {
+        _selectedStyle.value = if (_selectedStyle.value == chip) null else chip
+    }
+
+    fun loadSourceImageFromUri(uri: Uri) {
+        viewModelScope.launch {
+            val bitmap = MediaHelper.decodeSampledBitmap(getApplication(), uri, maxDim = 1024)
+            _sourceBitmap.value = bitmap
+            if (bitmap != null) {
+                _mode.value = ImageStudioMode.EDIT
+            }
+        }
+    }
+
+    fun editExistingBitmap(bitmap: Bitmap) {
+        _sourceBitmap.value = bitmap
+        _mode.value = ImageStudioMode.EDIT
+        _prompt.value = ""
+    }
+
+    fun loadSavedImageForEdit(entity: GeneratedImageEntity) {
+        viewModelScope.launch {
+            val bmp = MediaHelper.loadBitmapFromPath(entity.imagePath)
+            if (bmp != null) {
+                _uiState.value = ImageGenUiState.Success(bmp, entity.prompt, entity.isEdited)
+            }
+        }
+    }
+
+    fun deleteSavedImage(id: Long) {
+        viewModelScope.launch {
+            localRepo.deleteGeneratedImage(id)
+        }
+    }
+
+    fun runAction() {
+        val rawPrompt = _prompt.value.trim()
+        if (rawPrompt.isEmpty()) return
+
+        val currentMode = _mode.value
+        val aspect = _selectedAspect.value
+        val styleSuffix = if (currentMode == ImageStudioMode.GENERATE) {
+            _selectedStyle.value?.promptSuffix.orEmpty()
+        } else ""
+
+        if (currentMode == ImageStudioMode.EDIT) {
+            val src = _sourceBitmap.value
+            if (src == null) {
+                _uiState.value = ImageGenUiState.Error("اختر صورة من جهازك أولاً لبدء التعديل.")
+                return
+            }
+            executeImageTask(isEdit = true, finalPrompt = rawPrompt, aspect = aspect, source = src)
+        } else {
+            executeImageTask(isEdit = false, finalPrompt = rawPrompt + styleSuffix, aspect = aspect, source = null)
+        }
+    }
+
+    private fun executeImageTask(
+        isEdit: Boolean,
+        finalPrompt: String,
+        aspect: ImageAspectOption,
+        source: Bitmap?
+    ) {
+        viewModelScope.launch {
+            _uiState.value = ImageGenUiState.Loading
+            try {
+                val resultBitmap = if (isEdit && source != null) {
+                    aiRepo.editImage(source, finalPrompt, aspect)
+                } else {
+                    aiRepo.generateImage(finalPrompt, aspect)
+                }
+
+                // Persist locally in internal storage & Room
+                val path = MediaHelper.saveBitmapInternally(getApplication(), resultBitmap, "ofuq_gen")
+                localRepo.saveGeneratedImage(
+                    prompt = finalPrompt,
+                    imagePath = path,
+                    isEdited = isEdit,
+                    aspectRatio = aspect.ratioKey
+                )
+
+                _uiState.value = ImageGenUiState.Success(resultBitmap, finalPrompt, isEdit)
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Image task timed out", e)
+                _uiState.value = ImageGenUiState.Error("انتهت مهلة توليد الصورة (60 ثانية). حاول مرة أخرى.")
+            } catch (e: QuotaExceededException) {
+                Log.e(TAG, "Image quota exceeded", e)
+                _uiState.value = ImageGenUiState.Error(
+                    "تم تجاوز حصة توليد الصور. يتطلب gemini-nano-banana-2.1 تفعيل خطة Blaze في Firebase."
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Image generation/editing failed", e)
+                _uiState.value = ImageGenUiState.Error(
+                    e.localizedMessage ?: "تعذر إنشاء أو تعديل الصورة."
+                )
+            }
+        }
+    }
+
+    fun saveToGallery(bitmap: Bitmap, prompt: String, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val ok = MediaHelper.saveBitmapToGallery(getApplication(), bitmap, "ofuq_${prompt.take(20)}")
+            onResult(ok)
+        }
+    }
+
+    fun shareBitmap(bitmap: Bitmap, caption: String) {
+        viewModelScope.launch {
+            MediaHelper.shareBitmap(getApplication(), bitmap, caption)
+        }
+    }
+}

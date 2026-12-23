@@ -1,0 +1,77 @@
+<resources>
+    <string name="app_name">أفق AI</string>
+
+    <!-- Navigation -->
+    <string name="nav_chat">المحادثة</string>
+    <string name="nav_code">البرمجة</string>
+    <string name="nav_images">الصور</string>
+    <string name="nav_settings">التخصيص</string>
+
+    <!-- Chat Screen -->
+    <string name="chat_title">أفق AI</string>
+    <string name="chat_new">محادثة جديدة</string>
+    <string name="chat_history">السجل</string>
+    <string name="chat_input_hint">اكتب سؤالك، كودك، أو فكرتك…</string>
+    <string name="chat_attach_image">إرفاق صورة</string>
+    <string name="chat_remove_image">إزالة الصورة</string>
+    <string name="chat_send">إرسال</string>
+    <string name="chat_stop">إيقاف</string>
+    <string name="chat_copy">نسخ</string>
+    <string name="chat_share">مشاركة</string>
+    <string name="chat_copied">تم النسخ إلى الحافظة</string>
+    <string name="chat_welcome_title">مساعدك الذكي المتكامل</string>
+    <string name="chat_welcome_subtitle">محادثات مفتوحة، برمجة حقيقية، بناء تطبيقات، وتحليل صور فورياً.</string>
+    <string name="chat_thinking">جاري التفكير والتوليد…</string>
+    <string name="chat_no_history">لا توجد محادثات محفوظة بعد</string>
+    <string name="chat_delete">حذف المحادثة</string>
+    <string name="chat_search_history">ابحث في المحادثات…</string>
+    <string name="chat_error_prefix">حدث خطأ حقيقي من النموذج:</string>
+    <string name="chat_retry">إعادة المحاولة</string>
+
+    <!-- Code Studio -->
+    <string name="code_title">استوديو البرمجة</string>
+    <string name="code_subtitle">توليد، إصلاح، تطوير وشرح كود حقيقي قابل للتنفيذ</string>
+    <string name="code_prompt_hint">صف التطبيق أو الدالة أو الكود المطلوب بالتفصيل…</string>
+    <string name="code_generate">تنفيذ وبناء الكود</string>
+    <string name="code_preview_web">معاينة حية</string>
+    <string name="code_hide_preview">إخفاء المعاينة</string>
+    <string name="code_save_snippet">حفظ</string>
+    <string name="code_saved_library">المكتبة المحفوظة</string>
+    <string name="code_empty_library">لم تحفظ أي أكواد بعد</string>
+    <string name="code_saved_toast">تم حفظ الكود في مكتبتك المحلية</string>
+
+    <!-- Image Studio -->
+    <string name="image_title">استوديو الصور</string>
+    <string name="image_mode_generate">توليد صورة</string>
+    <string name="image_mode_edit">تعديل صورة</string>
+    <string name="image_prompt_generate_hint">صف الصورة التي تريد توليدها بدقة…</string>
+    <string name="image_prompt_edit_hint">اكتب التعديلات المطلوبة على الصورة المختارة…</string>
+    <string name="image_pick_photo">اختر صورة للتعديل</string>
+    <string name="image_change_photo">تغيير الصورة</string>
+    <string name="image_generate_action">توليد الآن</string>
+    <string name="image_edit_action">تطبيق التعديل الآن</string>
+    <string name="image_generating">جاري إنشاء الصورة عبر Gemini (قد يستغرق ٣٠-٦٠ ثانية)…</string>
+    <string name="image_save_gallery">حفظ في المعرض</string>
+    <string name="image_saved_gallery">تم حفظ الصورة في معرض الصور</string>
+    <string name="image_save_failed">تعذر حفظ الصورة</string>
+    <string name="image_edit_this">تعديل هذه الصورة</string>
+    <string name="image_gallery_title">إبداعاتك المحفوظة</string>
+    <string name="image_gallery_empty">لا توجد صور مولّدة بعد</string>
+    <string name="image_need_source">اختر صورة من جهازك أولاً لبدء التعديل</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_title">التخصيص والقدرات</string>
+    <string name="settings_persona_title">شخصية الذكاء والتعليمات المخصصة</string>
+    <string name="settings_persona_hint">اكتب أي تعليمات لتوجيه أسلوب وطريقة رد الذكاء…</string>
+    <string name="settings_model_title">سرعة وعمق التفكير</string>
+    <string name="settings_temp_title">مستوى الإبداع (Temperature)</string>
+    <string name="settings_theme_title">مظهر التطبيق</string>
+    <string name="settings_clear_history">مسح جميع المحادثات المحلية</string>
+    <string name="settings_clear_confirm_title">تأكيد المسح</string>
+    <string name="settings_clear_confirm_body">سيتم حذف جميع المحادثات والأكواد والصور المحفوظة محلياً من الجهاز. هل أنت متأكد؟</string>
+    <string name="settings_cancel">إلغاء</string>
+    <string name="settings_confirm_delete">مسح الكل</string>
+    <string name="settings_cleared_toast">تم مسح السجل المحلي بنجاح</string>
+    <string name="settings_models_info_title">حالة النماذج الحقيقية المتصلة</string>
+    <string name="settings_models_info_body">متصل مباشرة عبر Firebase AI Logic مع App Check (دون محاكاة أو بيانات وهمية):\n• المحادثة والبرمجة: gemini-4-hydrogen مع تحويل تلقائي إلى gemini-3.5-flash-lite عند الضغط.\n• توليد وتعديل الصور: gemini-nano-banana-2.1.\n• يعمل الذكاء بمرونة كاملة في جميع المجالات المسموحة مع الالتزام بمعايير الأمان المسؤولة.</string>
+</resources>

@@ -1,0 +1,6 @@
+{
+  "name": "أفق AI",
+  "description": "مساعد ذكاء اصطناعي مرن للمحادثات الحرة، الكتابة الإبداعية، البرمجة، التحليل، وفهم الصور مع تخصيص كامل للشخصية والأسلوب.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
