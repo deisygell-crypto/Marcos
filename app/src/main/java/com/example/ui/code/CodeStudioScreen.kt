@@ -30,10 +30,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.Bookmarks
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Stop
@@ -58,6 +62,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,11 +74,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.core.MediaHelper
 import com.example.data.local.CodeSnippetEntity
+import com.example.ui.components.ModelPickerBottomSheet
 import com.example.ui.components.RichMarkdownContent
+import kotlinx.coroutines.launch
 
 private val CODE_QUICK_PROMPTS = listOf(
     "تطبيق آلة حاسبة علمية بتصميم داكن عصري",
@@ -95,11 +104,20 @@ fun CodeStudioScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val showPreview by viewModel.showPreview.collectAsStateWithLifecycle()
     val savedSnippets by viewModel.savedSnippets.collectAsStateWithLifecycle()
+    val activeSettings by viewModel.activeSettings.collectAsStateWithLifecycle()
+    val freeTextModels by viewModel.freeTextModels.collectAsStateWithLifecycle()
+    val isRefreshingModels by viewModel.isRefreshingModels.collectAsStateWithLifecycle()
+    val activeModelLabel by viewModel.activeModelLabel.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val copiedMessage = stringResource(R.string.chat_copied)
     val savedMessage = stringResource(R.string.code_saved_toast)
+    val downloadedMessage = stringResource(R.string.code_downloaded_toast)
+    val downloadFailedMessage = stringResource(R.string.code_download_failed_toast)
     var showLibrarySheet by remember { mutableStateOf(false) }
+    var showModelPicker by remember { mutableStateOf(false) }
+    var fullscreenHtml by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = modifier
@@ -139,11 +157,32 @@ fun CodeStudioScreen(
                             text = stringResource(R.string.code_title),
                             style = MaterialTheme.typography.titleLarge
                         )
-                        Text(
-                            text = stringResource(R.string.code_subtitle),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Surface(
+                            onClick = { showModelPicker = true },
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                            modifier = Modifier.testTag("code_model_switcher_chip")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${activeSettings.provider.shortBadge} • ${activeSettings.modelIdFor(activeSettings.provider).substringAfterLast('/')}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Icon(
+                                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                                    contentDescription = stringResource(R.string.model_picker_title),
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
                     }
                 }
                 IconButton(
@@ -345,7 +384,11 @@ fun CodeStudioScreen(
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
-                                text = "جاري هندسة وكتابة الكود الحقيقي…",
+                                text = if (!activeModelLabel.isNullOrBlank()) {
+                                    "جاري هندسة الكود عبر ${activeModelLabel!!.substringAfterLast('/')}…"
+                                } else {
+                                    "جاري هندسة وكتابة الكود الحقيقي…"
+                                },
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         }
@@ -361,7 +404,11 @@ fun CodeStudioScreen(
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
                             Text(
-                                text = "جاري البناء المباشر…",
+                                text = if (!activeModelLabel.isNullOrBlank()) {
+                                    "جاري البناء المباشر • ${activeModelLabel!!.substringAfterLast('/')}"
+                                } else {
+                                    "جاري البناء المباشر…"
+                                },
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -427,6 +474,29 @@ fun CodeStudioScreen(
                             Text(stringResource(R.string.code_save_snippet))
                         }
                         OutlinedButton(
+                            onClick = {
+                                val (codeContent, ext) = viewModel.extractPrimaryCodeAndExtension(
+                                    selectedLanguage,
+                                    state.output
+                                )
+                                scope.launch {
+                                    val ok = MediaHelper.saveCodeFileToDownloads(
+                                        context = context,
+                                        content = codeContent,
+                                        baseName = prompt.ifBlank { "ofuq_app" },
+                                        extension = ext
+                                    )
+                                    onShowMessage(if (ok) downloadedMessage else downloadFailedMessage)
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.testTag("code_download_button")
+                        ) {
+                            Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(stringResource(R.string.code_download_file))
+                        }
+                        OutlinedButton(
                             onClick = { MediaHelper.shareText(context, state.output) },
                             shape = RoundedCornerShape(12.dp)
                         ) {
@@ -438,7 +508,10 @@ fun CodeStudioScreen(
 
                     AnimatedVisibility(visible = showPreview && state.htmlPreview != null) {
                         state.htmlPreview?.let { html ->
-                            SafeHtmlPreviewCard(htmlContent = html)
+                            SafeHtmlPreviewCard(
+                                htmlContent = html,
+                                onExpandFullscreen = { fullscreenHtml = html }
+                            )
                         }
                     }
 
@@ -503,11 +576,73 @@ fun CodeStudioScreen(
             )
         }
     }
+    if (showModelPicker) {
+        ModelPickerBottomSheet(
+            settings = activeSettings,
+            liveFreeModels = freeTextModels,
+            isRefreshing = isRefreshingModels,
+            onRefreshModels = { viewModel.refreshFreeModels(forceRefresh = true) },
+            onSelectProviderAndModel = { provider, modelId ->
+                viewModel.selectQuickProviderAndModel(provider, modelId)
+            },
+            onDismiss = { showModelPicker = false }
+        )
+    }
+
+    fullscreenHtml?.let { html ->
+        Dialog(
+            onDismissRequest = { fullscreenHtml = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.background
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 3.dp
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = stringResource(R.string.code_preview_web),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                            IconButton(
+                                onClick = { fullscreenHtml = null },
+                                modifier = Modifier.testTag("code_close_fullscreen_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = stringResource(R.string.code_close_fullscreen),
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                    SandboxedWebView(
+                        htmlContent = html,
+                        modifier = Modifier.weight(1f).fillMaxWidth()
+                    )
+                }
+            }
+        }
+    }
 }
 
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun SafeHtmlPreviewCard(htmlContent: String) {
+private fun SafeHtmlPreviewCard(
+    htmlContent: String,
+    onExpandFullscreen: () -> Unit
+) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -515,30 +650,72 @@ private fun SafeHtmlPreviewCard(htmlContent: String) {
         shape = RoundedCornerShape(18.dp),
         border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.secondary)
     ) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                WebView(ctx).apply {
-                    settings.apply {
-                        javaScriptEnabled = true
-                        domStorageEnabled = true
-                        allowFileAccess = false
-                        allowContentAccess = false
-                        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                    }
-                    webViewClient = object : WebViewClient() {
-                        override fun shouldOverrideUrlLoading(
-                            view: WebView?,
-                            request: WebResourceRequest?
-                        ): Boolean = true // Keep sandboxed to generated preview only
-                    }
+        Box(modifier = Modifier.fillMaxSize()) {
+            SandboxedWebView(
+                htmlContent = htmlContent,
+                modifier = Modifier.fillMaxSize()
+            )
+            Surface(
+                onClick = onExpandFullscreen,
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.7f)),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(10.dp)
+                    .testTag("code_expand_preview_button")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.OpenInFull,
+                        contentDescription = stringResource(R.string.code_fullscreen_preview),
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.code_fullscreen_preview),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
                 }
-            },
-            update = { webView ->
-                webView.loadDataWithBaseURL(null, htmlContent, "text/html", "UTF-8", null)
             }
-        )
+        }
     }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun SandboxedWebView(
+    htmlContent: String,
+    modifier: Modifier = Modifier
+) {
+    AndroidView(
+        modifier = modifier,
+        factory = { ctx ->
+            WebView(ctx).apply {
+                settings.apply {
+                    javaScriptEnabled = true
+                    domStorageEnabled = true
+                    allowFileAccess = false
+                    allowContentAccess = false
+                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                }
+                webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView?,
+                        request: WebResourceRequest?
+                    ): Boolean = true
+                }
+            }
+        },
+        update = { webView ->
+            webView.loadDataWithBaseURL(null, htmlContent, "text/html", "UTF-8", null)
+        }
+    )
 }
 
 @Composable

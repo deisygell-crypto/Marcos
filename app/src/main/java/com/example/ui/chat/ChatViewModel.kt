@@ -7,10 +7,12 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.MediaHelper
+import com.example.data.ai.DEFAULT_POLLINATIONS_TEXT_MODELS
 import com.example.data.ai.OfuqAiRepository
 import com.example.data.local.ConversationEntity
 import com.example.data.local.MessageEntity
 import com.example.data.local.OfuqLocalRepository
+import com.example.data.settings.AiProvider
 import com.example.data.settings.UserSettings
 import com.example.data.settings.UserSettingsRepository
 import kotlinx.coroutines.CancellationException
@@ -48,6 +50,15 @@ class ChatViewModel(
     val activeSettings: StateFlow<UserSettings> = settingsRepo.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserSettings())
 
+    private val _freeTextModels = MutableStateFlow(DEFAULT_POLLINATIONS_TEXT_MODELS)
+    val freeTextModels: StateFlow<List<String>> = _freeTextModels.asStateFlow()
+
+    private val _isRefreshingModels = MutableStateFlow(false)
+    val isRefreshingModels: StateFlow<Boolean> = _isRefreshingModels.asStateFlow()
+
+    private val _activeModelLabel = MutableStateFlow<String?>(null)
+    val activeModelLabel: StateFlow<String?> = _activeModelLabel.asStateFlow()
+
     private val _historySearchQuery = MutableStateFlow("")
     val historySearchQuery: StateFlow<String> = _historySearchQuery.asStateFlow()
 
@@ -77,6 +88,45 @@ class ChatViewModel(
 
     private var activeJob: Job? = null
 
+    init {
+        refreshFreeModels(forceRefresh = false)
+    }
+
+    fun refreshFreeModels(forceRefresh: Boolean = true) {
+        viewModelScope.launch {
+            _isRefreshingModels.value = true
+            try {
+                _freeTextModels.value = aiRepo.getLiveFreeTextModels(forceRefresh)
+            } finally {
+                _isRefreshingModels.value = false
+            }
+        }
+    }
+
+    fun selectQuickProviderAndModel(provider: AiProvider, modelId: String? = null) {
+        viewModelScope.launch {
+            settingsRepo.updateProvider(provider)
+            if (!modelId.isNullOrBlank()) {
+                settingsRepo.updateModelId(provider, modelId)
+            }
+        }
+    }
+
+    fun buildConversationExportText(): String {
+        val list = messages.value
+        if (list.isEmpty()) return ""
+        return buildString {
+            appendLine("# محادثة أفق AI")
+            appendLine()
+            list.forEach { msg ->
+                val speaker = if (msg.role == "user") "أنت" else "أفق AI"
+                appendLine("### $speaker")
+                appendLine(msg.text.trim())
+                appendLine()
+            }
+        }.trim()
+    }
+
     fun onInputChange(text: String) {
         _inputText.value = text
     }
@@ -88,6 +138,7 @@ class ChatViewModel(
     fun startNewChat() {
         activeJob?.cancel()
         _streamState.value = ChatStreamState.Idle
+        _activeModelLabel.value = null
         _activeConversationId.value = null
         _attachedBitmap.value = null
         _inputText.value = ""
@@ -96,6 +147,7 @@ class ChatViewModel(
     fun selectConversation(id: Long) {
         activeJob?.cancel()
         _streamState.value = ChatStreamState.Idle
+        _activeModelLabel.value = null
         _activeConversationId.value = id
         _attachedBitmap.value = null
     }
@@ -171,6 +223,7 @@ class ChatViewModel(
                 imagePath = savedImagePath
             )
 
+            _activeModelLabel.value = settings.modelIdFor(settings.provider)
             _streamState.value = ChatStreamState.WaitingFirstToken
             try {
                 val fullReply = aiRepo.streamChatTurn(
@@ -178,6 +231,9 @@ class ChatViewModel(
                     historyPairs = historyPairs,
                     userPrompt = finalPrompt,
                     attachedImage = bitmapToSend,
+                    onModelUsed = { usedModel ->
+                        _activeModelLabel.value = usedModel
+                    },
                     onDelta = { partial ->
                         _streamState.value = ChatStreamState.Streaming(partial)
                     }

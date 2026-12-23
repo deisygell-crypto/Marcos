@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VerifiedUser
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -80,6 +82,9 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val freeTextModels by viewModel.freeTextModels.collectAsStateWithLifecycle()
+    val freeImageModels by viewModel.freeImageModels.collectAsStateWithLifecycle()
+    val isRefreshingModels by viewModel.isRefreshingModels.collectAsStateWithLifecycle()
     val clearedMessage = stringResource(R.string.settings_cleared_toast)
 
     var draftInstruction by remember { mutableStateOf(settings.systemInstruction) }
@@ -202,19 +207,55 @@ fun SettingsScreen(
                 // Preset open-source models
                 if (settings.provider != AiProvider.GEMINI_FIREBASE) {
                     Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = "نماذج جاهزة للاختيار:",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (settings.provider == AiProvider.POLLINATIONS) {
+                                "النماذج المجانية المتاحة الآن:"
+                            } else {
+                                "نماذج جاهزة للاختيار:"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (settings.provider == AiProvider.POLLINATIONS) {
+                            IconButton(
+                                onClick = { viewModel.refreshAllFreeModels(forceRefresh = true) },
+                                enabled = !isRefreshingModels,
+                                modifier = Modifier.testTag("settings_refresh_models_button")
+                            ) {
+                                if (isRefreshingModels) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Refresh,
+                                        contentDescription = stringResource(R.string.image_refresh_models),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
                     Spacer(modifier = Modifier.height(6.dp))
+                    val presetList = if (settings.provider == AiProvider.POLLINATIONS) {
+                        freeTextModels
+                    } else {
+                        settings.provider.presetModels
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        settings.provider.presetModels.forEach { modelId ->
+                        presetList.forEach { modelId ->
                             FilterChip(
                                 selected = draftModelId == modelId,
                                 onClick = {
@@ -337,6 +378,40 @@ fun SettingsScreen(
                             label = {
                                 Text(if (!available) "${engine.labelAr} (غير مُعدّ)" else engine.labelAr)
                             }
+                        )
+                    }
+                }
+                if (settings.imageEngine == ImageEngine.POLLINATIONS) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        freeImageModels.forEach { modelId ->
+                            FilterChip(
+                                selected = settings.pollinationsImageModel == modelId,
+                                onClick = { viewModel.updatePollinationsImageModel(modelId) },
+                                label = { Text(modelId.substringAfterLast('/')) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            )
+                        }
+                        FilterChip(
+                            selected = settings.enhanceImagePrompt,
+                            onClick = { viewModel.updateEnhanceImagePrompt(!settings.enhanceImagePrompt) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.AutoAwesome,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = { Text(stringResource(R.string.image_enhance_label)) }
                         )
                     }
                 }

@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -98,6 +100,11 @@ fun ImageStudioScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val savedImages by viewModel.savedImages.collectAsStateWithLifecycle()
     val imageEngine by viewModel.imageEngine.collectAsStateWithLifecycle()
+    val freeImageModels by viewModel.freeImageModels.collectAsStateWithLifecycle()
+    val isRefreshingImageModels by viewModel.isRefreshingImageModels.collectAsStateWithLifecycle()
+    val selectedPollinationsModel by viewModel.selectedPollinationsModel.collectAsStateWithLifecycle()
+    val enhancePrompt by viewModel.enhancePrompt.collectAsStateWithLifecycle()
+    val negativePrompt by viewModel.negativePrompt.collectAsStateWithLifecycle()
 
     val savedGalleryMsg = stringResource(R.string.image_saved_gallery)
     val saveFailedMsg = stringResource(R.string.image_save_failed)
@@ -189,6 +196,54 @@ fun ImageStudioScreen(
                             selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
                         )
                     )
+                }
+            }
+
+            // Free keyless model selector + enhance toggle (Pollinations)
+            if (imageEngine == ImageEngine.POLLINATIONS && mode == ImageStudioMode.GENERATE) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        freeImageModels.forEach { modelId ->
+                            FilterChip(
+                                selected = selectedPollinationsModel == modelId,
+                                onClick = { viewModel.selectPollinationsImageModel(modelId) },
+                                label = { Text(modelId.substringAfterLast('/')) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = { viewModel.refreshFreeImageModels(forceRefresh = true) },
+                        enabled = !isRefreshingImageModels,
+                        modifier = Modifier.testTag("image_refresh_models_button")
+                    ) {
+                        if (isRefreshingImageModels) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.Refresh,
+                                contentDescription = stringResource(R.string.image_refresh_models),
+                                tint = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                    }
                 }
             }
 
@@ -311,6 +366,49 @@ fun ImageStudioScreen(
                     unfocusedContainerColor = MaterialTheme.colorScheme.surface
                 )
             )
+
+            // Enhance & negative prompt controls for keyless Pollinations generation
+            if (imageEngine == ImageEngine.POLLINATIONS && mode == ImageStudioMode.GENERATE) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilterChip(
+                        selected = enhancePrompt,
+                        onClick = viewModel::toggleEnhancePrompt,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Outlined.AutoAwesome,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = { Text(stringResource(R.string.image_enhance_label)) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                        ),
+                        modifier = Modifier.testTag("image_enhance_chip")
+                    )
+                }
+                OutlinedTextField(
+                    value = negativePrompt,
+                    onValueChange = viewModel::updateNegativePrompt,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("image_negative_prompt_input"),
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    placeholder = { Text(stringResource(R.string.image_negative_hint)) },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MaterialTheme.colorScheme.outline,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                    )
+                )
+            }
 
             // Style Presets (Generate mode)
             if (mode == ImageStudioMode.GENERATE) {
@@ -444,18 +542,40 @@ fun ImageStudioScreen(
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f))
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
-                            Image(
-                                bitmap = state.bitmap.asImageBitmap(),
-                                contentDescription = "الصورة المولدة",
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .aspectRatio(
-                                        (state.bitmap.width.toFloat() / state.bitmap.height.toFloat())
-                                            .coerceIn(0.6f, 1.85f)
-                                    )
-                                    .clip(RoundedCornerShape(14.dp)),
-                                contentScale = ContentScale.Fit
-                            )
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                Image(
+                                    bitmap = state.bitmap.asImageBitmap(),
+                                    contentDescription = "الصورة المولدة",
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(
+                                            (state.bitmap.width.toFloat() / state.bitmap.height.toFloat())
+                                                .coerceIn(0.6f, 1.85f)
+                                        )
+                                        .clip(RoundedCornerShape(14.dp)),
+                                    contentScale = ContentScale.Fit
+                                )
+                                if (state.modelUsed.isNotBlank()) {
+                                    Surface(
+                                        modifier = Modifier
+                                            .align(Alignment.TopStart)
+                                            .padding(8.dp),
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = Color(0xCC0B0E14)
+                                    ) {
+                                        Text(
+                                            text = if (state.seed > 0) {
+                                                "${state.modelUsed.substringAfterLast('/')} • #${state.seed % 10000}"
+                                            } else {
+                                                state.modelUsed.substringAfterLast('/')
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
                             Spacer(modifier = Modifier.height(12.dp))
                             Row(
                                 modifier = Modifier
@@ -474,6 +594,15 @@ fun ImageStudioScreen(
                                     Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(stringResource(R.string.image_save_gallery))
+                                }
+                                OutlinedButton(
+                                    onClick = { viewModel.generateVariation() },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.testTag("image_variation_button")
+                                ) {
+                                    Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(stringResource(R.string.image_variation))
                                 }
                                 OutlinedButton(
                                     onClick = { viewModel.shareBitmap(state.bitmap, state.prompt) },

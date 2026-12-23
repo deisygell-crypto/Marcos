@@ -29,8 +29,18 @@ enum class AiProvider(
         requiresKey = false,
         defaultBaseUrl = "https://text.pollinations.ai/openai",
         defaultModel = "openai",
-        keyHintAr = "لا يحتاج أي مفتاح API — يعمل فوراً",
-        presetModels = listOf("openai", "mistral", "llama", "deepseek")
+        keyHintAr = "لا يحتاج أي مفتاح API — تحويل تلقائي بين عدة نماذج مجانية",
+        presetModels = listOf(
+            "openai",
+            "mistral",
+            "deepseek",
+            "llama",
+            "qwen",
+            "openai/gpt-5.4-nano",
+            "deepseek/deepseek-v4.1-flash",
+            "mistralai/mistral-small-4",
+            "z-ai/glm-5.3-flash"
+        )
     ),
     GEMINI_FIREBASE(
         labelAr = "Gemini (Firebase المباشر)",
@@ -142,7 +152,9 @@ data class UserSettings(
     val openRouterModel: String = AiProvider.OPENROUTER.defaultModel,
     val groqModel: String = AiProvider.GROQ.defaultModel,
     val pollinationsModel: String = AiProvider.POLLINATIONS.defaultModel,
-    val customModel: String = AiProvider.CUSTOM.defaultModel
+    val customModel: String = AiProvider.CUSTOM.defaultModel,
+    val pollinationsImageModel: String = "flux",
+    val enhanceImagePrompt: Boolean = true
 ) {
     fun apiKeyFor(target: AiProvider): String = when (target) {
         AiProvider.OPENROUTER -> openRouterKey
@@ -177,6 +189,8 @@ class UserSettingsRepository(private val context: Context) {
         val GROQ_MODEL = stringPreferencesKey("groq_model")
         val POLLINATIONS_MODEL = stringPreferencesKey("pollinations_model")
         val CUSTOM_MODEL = stringPreferencesKey("custom_model")
+        val POLLINATIONS_IMAGE_MODEL = stringPreferencesKey("pollinations_image_model")
+        val ENHANCE_IMAGE_PROMPT = stringPreferencesKey("enhance_image_prompt")
     }
 
     val settings: Flow<UserSettings> = context.dataStore.data.map { prefs ->
@@ -223,7 +237,9 @@ class UserSettingsRepository(private val context: Context) {
             openRouterModel = prefs[Keys.OPENROUTER_MODEL] ?: AiProvider.OPENROUTER.defaultModel,
             groqModel = prefs[Keys.GROQ_MODEL] ?: AiProvider.GROQ.defaultModel,
             pollinationsModel = prefs[Keys.POLLINATIONS_MODEL] ?: AiProvider.POLLINATIONS.defaultModel,
-            customModel = prefs[Keys.CUSTOM_MODEL] ?: AiProvider.CUSTOM.defaultModel
+            customModel = prefs[Keys.CUSTOM_MODEL] ?: AiProvider.CUSTOM.defaultModel,
+            pollinationsImageModel = prefs[Keys.POLLINATIONS_IMAGE_MODEL] ?: "flux",
+            enhanceImagePrompt = (prefs[Keys.ENHANCE_IMAGE_PROMPT] ?: "true") == "true"
         )
     }
 
@@ -279,5 +295,13 @@ class UserSettingsRepository(private val context: Context) {
 
     suspend fun updateCustomBaseUrl(url: String) {
         context.dataStore.edit { prefs -> prefs[Keys.CUSTOM_BASE_URL] = url.trim() }
+    }
+
+    suspend fun updatePollinationsImageModel(modelId: String) {
+        context.dataStore.edit { prefs -> prefs[Keys.POLLINATIONS_IMAGE_MODEL] = modelId.trim() }
+    }
+
+    suspend fun updateEnhanceImagePrompt(enabled: Boolean) {
+        context.dataStore.edit { prefs -> prefs[Keys.ENHANCE_IMAGE_PROMPT] = enabled.toString() }
     }
 }

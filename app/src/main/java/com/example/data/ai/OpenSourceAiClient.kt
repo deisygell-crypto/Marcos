@@ -25,24 +25,193 @@ import kotlin.random.Random
 
 private const val TAG = "OpenSourceAiClient"
 
+val DEFAULT_POLLINATIONS_TEXT_MODELS = listOf(
+    "openai",
+    "mistral",
+    "deepseek",
+    "llama",
+    "qwen",
+    "openai/gpt-5.4-nano",
+    "deepseek/deepseek-v4.1-flash",
+    "mistralai/mistral-small-4",
+    "z-ai/glm-5.3-flash"
+)
+
+val DEFAULT_POLLINATIONS_IMAGE_MODELS = listOf(
+    "flux",
+    "zimage",
+    "sana"
+)
+
+data class ImageGenerationResult(
+    val bitmap: Bitmap,
+    val modelUsed: String,
+    val seed: Int
+)
+
 class OpenSourceAiClient {
     private val client = OkHttpClient.Builder()
-        .connectTimeout(25, TimeUnit.SECONDS)
-        .readTimeout(90, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(75, TimeUnit.SECONDS)
+        .writeTimeout(25, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .build()
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+
+    @Volatile
+    private var cachedTextModels: List<String>? = null
+
+    @Volatile
+    private var cachedImageModels: List<String>? = null
+
+    suspend fun fetchLivePollinationsTextModels(forceRefresh: Boolean = false): List<String> =
+        withContext(Dispatchers.IO) {
+            if (!forceRefresh && !cachedTextModels.isNullOrEmpty()) {
+                return@withContext cachedTextModels!!
+            }
+            try {
+                val request = Request.Builder()
+                    .url("https://text.pollinations.ai/models")
+                    .get()
+                    .header("Accept", "application/json")
+                    .header("User-Agent", "OfuqAI-Android/3.0")
+                    .build()
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@withContext DEFAULT_POLLINATIONS_TEXT_MODELS
+                    val bodyStr = response.body?.string().orEmpty()
+                    val parsed = parseModelList(bodyStr)
+                    if (parsed.isNotEmpty()) {
+                        val merged = (parsed + DEFAULT_POLLINATIONS_TEXT_MODELS).distinct().take(24)
+                        cachedTextModels = merged
+                        return@withContext merged
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Live text model discovery failed, using verified defaults", e)
+            }
+            DEFAULT_POLLINATIONS_TEXT_MODELS
+        }
+
+    suspend fun fetchLivePollinationsImageModels(forceRefresh: Boolean = false): List<String> =
+        withContext(Dispatchers.IO) {
+            if (!forceRefresh && !cachedImageModels.isNullOrEmpty()) {
+                return@withContext cachedImageModels!!
+            }
+            try {
+                val request = Request.Builder()
+                    .url("https://image.pollinations.ai/models")
+                    .get()
+                    .header("Accept", "application/json")
+                    .header("User-Agent", "OfuqAI-Android/3.0")
+                    .build()
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@withContext DEFAULT_POLLINATIONS_IMAGE_MODELS
+                    val bodyStr = response.body?.string().orEmpty()
+                    val parsed = parseModelList(bodyStr)
+                    if (parsed.isNotEmpty()) {
+                        val merged = (parsed + DEFAULT_POLLINATIONS_IMAGE_MODELS).distinct().take(12)
+                        cachedImageModels = merged
+                        return@withContext merged
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Live image model discovery failed, using verified defaults", e)
+            }
+            DEFAULT_POLLINATIONS_IMAGE_MODELS
+        }
+
+    private fun parseModelList(rawJson: String): List<String> = runCatching {
+        val trimmed = rawJson.trim()
+        val results = mutableListOf<String>()
+        if (trimmed.startsWith("[")) {
+            val arr = JSONArray(trimmed)
+            for (i in 0 until arr.length()) {
+                val item = arr.get(i)
+                when (item) {
+                    is String -> if (item.isNotBlank()) results.add(item.trim())
+                    is JSONObject -> {
+                        val name = item.optString("name").ifBlank { item.optString("id") }
+                        if (name.isNotBlank()) results.add(name.trim())
+                    }
+                }
+            }
+        }
+        results.distinct()
+    }.getOrDefault(emptyList())
 
     suspend fun streamChatCompletion(
         provider: AiProvider,
         settings: UserSettings,
         systemInstruction: String,
-        historyPairs: List<Pair<String, String>>, // role ("user"|"assistant") to text
+        historyPairs: List<Pair<String, String>>,
+        userPrompt: String,
+        attachedImage: Bitmap?,
+        onModelUsed: (String) -> Unit = {},
+        onDelta: (String) -> Unit
+    ): String = withContext(Dispatchers.IO) {
+        val primaryModel = settings.modelIdFor(provider).trim().ifBlank { provider.defaultModel }
+
+        // Smart automatic multi-model failover chain for keyless Pollinations!
+        val candidateModels = if (provider == AiProvider.POLLINATIONS) {
+            (listOf(primaryModel, "openai", "mistral", "deepseek", "llama")).distinct()
+        } else {
+            listOf(primaryModel)
+        }
+
+        var lastError: Exception? = null
+        for ((index, modelId) in candidateModels.withIndex()) {
+            currentCoroutineContext().ensureActive()
+            try {
+                onModelUsed(modelId)
+                val result = executeSingleChatStream(
+                    provider = provider,
+                    settings = settings,
+                    modelId = modelId,
+                    systemInstruction = systemInstruction,
+                    historyPairs = historyPairs,
+                    userPrompt = userPrompt,
+                    attachedImage = attachedImage,
+                    onDelta = onDelta
+                )
+                if (result.isNotBlank()) {
+                    return@withContext result
+                }
+                lastError = IllegalStateException("رد فارغ من النموذج ($modelId)")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lastError = e
+                val isLast = index == candidateModels.lastIndex
+                if (isLast || !shouldRetryNextModel(e, provider)) {
+                    throw e
+                }
+                Log.w(TAG, "Model $modelId failed on $provider; auto-switching to next free model", e)
+            }
+        }
+        throw lastError ?: IllegalStateException("تعذر الحصول على رد من النماذج المتاحة.")
+    }
+
+    private fun shouldRetryNextModel(e: Exception, provider: AiProvider): Boolean {
+        if (provider != AiProvider.POLLINATIONS) return false
+        val msg = e.message.orEmpty().lowercase()
+        // Never swallow key errors or bad URL config — only transient/model errors
+        return "429" in msg || "500" in msg || "502" in msg || "503" in msg || "504" in msg ||
+            "404" in msg || "400" in msg || "timeout" in msg || "reset" in msg ||
+            "not found" in msg || "overload" in msg || "unavailable" in msg ||
+            "رد فارغ" in msg || e is java.io.IOException
+    }
+
+    private suspend fun executeSingleChatStream(
+        provider: AiProvider,
+        settings: UserSettings,
+        modelId: String,
+        systemInstruction: String,
+        historyPairs: List<Pair<String, String>>,
         userPrompt: String,
         attachedImage: Bitmap?,
         onDelta: (String) -> Unit
-    ): String = withContext(Dispatchers.IO) {
+    ): String {
         val rawBaseUrl = when (provider) {
             AiProvider.CUSTOM -> settings.customBaseUrl.trim()
             else -> provider.defaultBaseUrl
@@ -54,10 +223,11 @@ class OpenSourceAiClient {
 
         val apiKey = settings.apiKeyFor(provider).trim()
         if (provider.requiresKey && apiKey.isBlank()) {
-            throw IllegalArgumentException("يتطلب مزوّد ${provider.shortBadge} مفتاح API. أضفه من قسم التخصيص أو اختر (مفتوح مجاني).")
+            throw IllegalArgumentException(
+                "يتطلب مزوّد ${provider.shortBadge} مفتاح API. أضفه من قسم التخصيص أو اختر (Open Free)."
+            )
         }
 
-        val modelId = settings.modelIdFor(provider).trim().ifBlank { provider.defaultModel }
         val endpoint = if (rawBaseUrl.endsWith("/chat/completions")) {
             rawBaseUrl
         } else {
@@ -107,6 +277,7 @@ class OpenSourceAiClient {
             .post(requestJson.toString().toRequestBody(jsonMediaType))
             .header("Accept", "text/event-stream, application/json")
             .header("Content-Type", "application/json")
+            .header("User-Agent", "OfuqAI-Android/3.0")
 
         if (apiKey.isNotBlank()) {
             requestBuilder.header("Authorization", "Bearer $apiKey")
@@ -121,8 +292,8 @@ class OpenSourceAiClient {
             if (!response.isSuccessful) {
                 val errText = runCatching { body.string() }.getOrDefault("")
                 val friendlyErr = extractApiError(errText).ifBlank { "HTTP ${response.code}" }
-                Log.e(TAG, "Provider $provider failed: HTTP ${response.code} - $errText")
-                throw IllegalStateException("خطأ من ${provider.shortBadge}: $friendlyErr")
+                Log.e(TAG, "Provider $provider ($modelId) failed: HTTP ${response.code} - $errText")
+                throw IllegalStateException("HTTP ${response.code} ($modelId): $friendlyErr")
             }
 
             val contentType = response.header("Content-Type").orEmpty().lowercase()
@@ -132,7 +303,7 @@ class OpenSourceAiClient {
                 if (text.isNotBlank()) {
                     onDelta(text)
                 }
-                return@withContext text
+                return text
             }
 
             val accumulated = StringBuilder()
@@ -152,14 +323,18 @@ class OpenSourceAiClient {
                     }
                 }
             }
-            accumulated.toString()
+            return accumulated.toString()
         }
     }
 
     suspend fun generatePollinationsImage(
         prompt: String,
-        aspectOption: ImageAspectOption
-    ): Bitmap = withContext(Dispatchers.IO) {
+        aspectOption: ImageAspectOption,
+        preferredModel: String,
+        enhancePrompt: Boolean,
+        negativePrompt: String,
+        forcedSeed: Int? = null
+    ): ImageGenerationResult = withContext(Dispatchers.IO) {
         val (width, height) = when (aspectOption) {
             ImageAspectOption.SQUARE -> 768 to 768
             ImageAspectOption.LANDSCAPE -> 768 to 432
@@ -168,26 +343,56 @@ class OpenSourceAiClient {
             ImageAspectOption.CLASSIC_V -> 576 to 768
         }
         val encodedPrompt = URLEncoder.encode(prompt.trim(), "UTF-8").replace("+", "%20")
-        val seed = Random.nextInt(1, 999_999)
-        val url = "https://image.pollinations.ai/prompt/$encodedPrompt?width=$width&height=$height&seed=$seed&nologo=true"
+        val seed = forcedSeed ?: Random.nextInt(1, 999_999)
+        val candidateModels = (listOf(preferredModel.ifBlank { "flux" }, "flux", "zimage", "sana")).distinct()
 
-        val request = Request.Builder()
-            .url(url)
-            .get()
-            .header("Accept", "image/*")
-            .header("User-Agent", "OfuqAI-Android/2.0")
-            .build()
-
-        client.newCall(request).execute().use { response ->
-            val body = response.body ?: throw IllegalStateException("استجابة فارغة من خادم توليد الصور المفتوح.")
-            if (!response.isSuccessful) {
-                val errBody = runCatching { body.string().take(240) }.getOrDefault("")
-                throw IllegalStateException("فشل توليد الصورة عبر Pollinations (HTTP ${response.code}). ${if (response.code == 429) "يرجى الانتظار 45 ثانية بين كل صورة مجانية." else errBody}")
+        var lastError: Exception? = null
+        for (modelId in candidateModels) {
+            currentCoroutineContext().ensureActive()
+            val urlBuilder = StringBuilder(
+                "https://image.pollinations.ai/prompt/$encodedPrompt?width=$width&height=$height&seed=$seed&model=${URLEncoder.encode(modelId, "UTF-8")}&nologo=true&private=true"
+            )
+            if (enhancePrompt) {
+                urlBuilder.append("&enhance=true")
             }
-            val bytes = body.bytes()
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                ?: throw IllegalStateException("تعذر فك ترميز الصورة العائدة من الخادم.")
+            if (negativePrompt.isNotBlank()) {
+                val encNeg = URLEncoder.encode(negativePrompt.trim(), "UTF-8").replace("+", "%20")
+                urlBuilder.append("&negative_prompt=$encNeg")
+            }
+
+            try {
+                val request = Request.Builder()
+                    .url(urlBuilder.toString())
+                    .get()
+                    .header("Accept", "image/*")
+                    .header("User-Agent", "OfuqAI-Android/3.0")
+                    .build()
+
+                client.newCall(request).execute().use { response ->
+                    val body = response.body ?: throw IllegalStateException("رد فارغ من خادم الصور.")
+                    if (!response.isSuccessful) {
+                        val errBody = runCatching { body.string().take(180) }.getOrDefault("")
+                        if (response.code == 429) {
+                            throw IllegalStateException(
+                                "وصلت إلى الحد المؤقت للصور المجانية (صورة كل ~45 ثانية بدون مفتاح). انتظر قليلاً وأعد المحاولة."
+                            )
+                        }
+                        throw IllegalStateException("HTTP ${response.code} ($modelId): $errBody")
+                    }
+                    val bytes = body.bytes()
+                    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        ?: throw IllegalStateException("تعذر فك ترميز الصورة من النموذج ($modelId).")
+                    return@withContext ImageGenerationResult(bitmap = bitmap, modelUsed = modelId, seed = seed)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lastError = e
+                if (e.message?.contains("45 ثانية") == true) throw e
+                Log.w(TAG, "Image model $modelId failed, trying next free model", e)
+            }
         }
+        throw lastError ?: IllegalStateException("تعذر توليد الصورة عبر النماذج المجانية المتاحة.")
     }
 
     private fun parseStreamChunkDelta(jsonText: String): String = runCatching {

@@ -47,6 +47,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
@@ -91,6 +92,7 @@ import com.example.R
 import com.example.core.MediaHelper
 import com.example.data.local.ConversationEntity
 import com.example.data.local.MessageEntity
+import com.example.ui.components.ModelPickerBottomSheet
 import com.example.ui.components.RichMarkdownContent
 
 private data class QuickStarter(
@@ -144,11 +146,16 @@ fun ChatScreen(
     val searchQuery by viewModel.historySearchQuery.collectAsStateWithLifecycle()
     val activeConversationId by viewModel.activeConversationId.collectAsStateWithLifecycle()
     val activeSettings by viewModel.activeSettings.collectAsStateWithLifecycle()
+    val freeTextModels by viewModel.freeTextModels.collectAsStateWithLifecycle()
+    val isRefreshingModels by viewModel.isRefreshingModels.collectAsStateWithLifecycle()
+    val activeModelLabel by viewModel.activeModelLabel.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val copiedMessage = stringResource(R.string.chat_copied)
+    val exportTitle = stringResource(R.string.chat_export_conversation)
     val listState = rememberLazyListState()
     var showHistorySheet by remember { mutableStateOf(false) }
+    var showModelPicker by remember { mutableStateOf(false) }
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -200,17 +207,53 @@ fun ChatScreen(
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        Text(
-                            text = "${activeSettings.provider.shortBadge} • ${activeSettings.modelIdFor(activeSettings.provider).substringAfterLast('/')}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.secondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Surface(
+                            onClick = { showModelPicker = true },
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                            modifier = Modifier.testTag("chat_model_switcher_chip")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${activeSettings.provider.shortBadge} • ${activeSettings.modelIdFor(activeSettings.provider).substringAfterLast('/')}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Icon(
+                                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                                    contentDescription = stringResource(R.string.model_picker_title),
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
                     }
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (messages.isNotEmpty()) {
+                        IconButton(
+                            onClick = {
+                                val exported = viewModel.buildConversationExportText()
+                                if (exported.isNotBlank()) {
+                                    MediaHelper.shareText(context, exported, exportTitle)
+                                }
+                            },
+                            modifier = Modifier.testTag("chat_export_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Share,
+                                contentDescription = exportTitle,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = { showHistorySheet = true },
                         modifier = Modifier.testTag("chat_history_button")
@@ -278,13 +321,14 @@ fun ChatScreen(
                     when (val s = streamState) {
                         is ChatStreamState.WaitingFirstToken -> {
                             item(key = "streaming_waiting") {
-                                ThinkingIndicatorRow()
+                                ThinkingIndicatorRow(modelLabel = activeModelLabel)
                             }
                         }
                         is ChatStreamState.Streaming -> {
                             item(key = "streaming_active") {
                                 StreamingAiBubble(
                                     text = s.partialText,
+                                    modelLabel = activeModelLabel,
                                     onCodeCopied = onShowMessage
                                 )
                             }
@@ -334,6 +378,19 @@ fun ChatScreen(
                 }
             )
         }
+    }
+
+    if (showModelPicker) {
+        ModelPickerBottomSheet(
+            settings = activeSettings,
+            liveFreeModels = freeTextModels,
+            isRefreshing = isRefreshingModels,
+            onRefreshModels = { viewModel.refreshFreeModels(forceRefresh = true) },
+            onSelectProviderAndModel = { provider, modelId ->
+                viewModel.selectQuickProviderAndModel(provider, modelId)
+            },
+            onDismiss = { showModelPicker = false }
+        )
     }
 }
 
@@ -651,7 +708,7 @@ private fun ChatMessageBubble(
 }
 
 @Composable
-private fun ThinkingIndicatorRow() {
+private fun ThinkingIndicatorRow(modelLabel: String? = null) {
     val transition = rememberInfiniteTransition(label = "pulse")
     val alpha by transition.animateFloat(
         initialValue = 0.35f,
@@ -677,7 +734,11 @@ private fun ThinkingIndicatorRow() {
             )
             Spacer(modifier = Modifier.width(10.dp))
             Text(
-                text = stringResource(R.string.chat_thinking),
+                text = if (!modelLabel.isNullOrBlank()) {
+                    "${stringResource(R.string.chat_thinking)} (${modelLabel.substringAfterLast('/')})"
+                } else {
+                    stringResource(R.string.chat_thinking)
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -688,6 +749,7 @@ private fun ThinkingIndicatorRow() {
 @Composable
 private fun StreamingAiBubble(
     text: String,
+    modelLabel: String? = null,
     onCodeCopied: (String) -> Unit
 ) {
     Surface(
@@ -706,7 +768,11 @@ private fun StreamingAiBubble(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "يكتب الآن…",
+                    text = if (!modelLabel.isNullOrBlank()) {
+                        "يكتب الآن • ${modelLabel.substringAfterLast('/')}"
+                    } else {
+                        "يكتب الآن…"
+                    },
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.primary
                 )

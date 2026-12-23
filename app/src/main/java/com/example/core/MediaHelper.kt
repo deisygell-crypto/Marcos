@@ -142,6 +142,54 @@ object MediaHelper {
         context.startActivity(Intent.createChooser(intent, title))
     }
 
+    suspend fun saveCodeFileToDownloads(
+        context: Context,
+        content: String,
+        baseName: String,
+        extension: String
+    ): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val safeBase = baseName.replace(Regex("[^a-zA-Z0-9_-]"), "_").trim('_').ifBlank { "ofuq_code" }.take(32)
+            val safeExt = extension.lowercase().replace(Regex("[^a-z0-9]"), "").ifBlank { "txt" }
+            val fileName = "${safeBase}_${System.currentTimeMillis()}.$safeExt"
+            val mimeType = when (safeExt) {
+                "html", "htm" -> "text/html"
+                "py" -> "text/x-python"
+                "kt" -> "text/x-kotlin"
+                "js" -> "application/javascript"
+                "sql" -> "application/sql"
+                "cpp" -> "text/x-c++src"
+                "dart" -> "application/dart"
+                else -> "text/plain"
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                    put(MediaStore.Downloads.MIME_TYPE, mimeType)
+                    put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/OfuqAI")
+                    put(MediaStore.Downloads.IS_PENDING, 1)
+                }
+                val resolver = context.contentResolver
+                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: return@withContext false
+                resolver.openOutputStream(uri)?.use { out ->
+                    out.write(content.toByteArray(Charsets.UTF_8))
+                } ?: return@withContext false
+                values.clear()
+                values.put(MediaStore.Downloads.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+                true
+            } else {
+                val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "OfuqAI")
+                    .apply { if (!exists()) mkdirs() }
+                File(dir, fileName).writeText(content, Charsets.UTF_8)
+                true
+            }
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     fun clearSavedImagesDir(context: Context) {
         val dir = File(context.filesDir, IMAGES_DIR)
         if (dir.exists()) dir.deleteRecursively()

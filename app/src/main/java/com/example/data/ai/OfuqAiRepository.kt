@@ -63,6 +63,11 @@ enum class ImageAspectOption(val labelAr: String, val ratioKey: String, val aspe
 class OfuqAiRepository(
     private val openSourceClient: OpenSourceAiClient = OpenSourceAiClient()
 ) {
+    suspend fun getLiveFreeTextModels(forceRefresh: Boolean = false): List<String> =
+        openSourceClient.fetchLivePollinationsTextModels(forceRefresh)
+
+    suspend fun getLiveFreeImageModels(forceRefresh: Boolean = false): List<String> =
+        openSourceClient.fetchLivePollinationsImageModels(forceRefresh)
 
     private fun buildTextModel(
         modelName: String,
@@ -115,7 +120,7 @@ class OfuqAiRepository(
         block: suspend (GenerativeModel, String) -> T
     ): T {
         if (!isFirebaseReady) {
-            throw IllegalStateException("Firebase غير مُعدّ في هذه النسخة (google-services.json غير موجود). تم التبديل التلقائي إلى النماذج المفتوحة — اختر مزوّداً مفتوحاً من الإعدادات.")
+            throw IllegalStateException("Firebase غير مُعدّ في هذه النسخة. تعمل النماذج المجانية المفتوحة تلقائياً.")
         }
 
         val instruction = overrideInstruction ?: settings.systemInstruction
@@ -167,6 +172,7 @@ class OfuqAiRepository(
         historyPairs: List<Pair<String, String>>,
         userPrompt: String,
         attachedImage: Bitmap?,
+        onModelUsed: (String) -> Unit = {},
         onDelta: (String) -> Unit
     ): String {
         val activeProvider = if (settings.provider == AiProvider.GEMINI_FIREBASE && !isFirebaseReady) {
@@ -185,7 +191,7 @@ class OfuqAiRepository(
                 text(userPrompt)
             }
             runGeminiWithFallback(settings = settings) { model, usedModel ->
-                Log.d(TAG, "Streaming Gemini chat with $usedModel")
+                onModelUsed(usedModel)
                 val chat = model.startChat(history = historyContents)
                 val buffer = StringBuilder()
                 chat.sendMessageStream(turnContent).collect { chunk ->
@@ -198,7 +204,6 @@ class OfuqAiRepository(
                 buffer.toString()
             }
         } else {
-            Log.d(TAG, "Streaming Open-Source chat via $activeProvider (${settings.modelIdFor(activeProvider)})")
             openSourceClient.streamChatCompletion(
                 provider = activeProvider,
                 settings = settings,
@@ -206,6 +211,7 @@ class OfuqAiRepository(
                 historyPairs = historyPairs,
                 userPrompt = userPrompt,
                 attachedImage = attachedImage,
+                onModelUsed = onModelUsed,
                 onDelta = onDelta
             )
         }
@@ -216,6 +222,7 @@ class OfuqAiRepository(
         language: String,
         action: String,
         prompt: String,
+        onModelUsed: (String) -> Unit = {},
         onDelta: (String) -> Unit
     ): String {
         val codeInstruction = buildString {
@@ -240,7 +247,7 @@ class OfuqAiRepository(
                 settings = settings,
                 overrideInstruction = codeInstruction
             ) { model, usedModel ->
-                Log.d(TAG, "Streaming Gemini code generation with $usedModel")
+                onModelUsed(usedModel)
                 val buffer = StringBuilder()
                 model.generateContentStream(prompt).collect { chunk ->
                     val delta = chunk.text
@@ -252,7 +259,6 @@ class OfuqAiRepository(
                 buffer.toString()
             }
         } else {
-            Log.d(TAG, "Streaming Open-Source code via $activeProvider")
             openSourceClient.streamChatCompletion(
                 provider = activeProvider,
                 settings = settings,
@@ -260,6 +266,7 @@ class OfuqAiRepository(
                 historyPairs = emptyList(),
                 userPrompt = prompt,
                 attachedImage = null,
+                onModelUsed = onModelUsed,
                 onDelta = onDelta
             )
         }
@@ -268,11 +275,22 @@ class OfuqAiRepository(
     suspend fun generateImage(
         prompt: String,
         aspectOption: ImageAspectOption,
-        engine: ImageEngine
-    ): Bitmap {
+        engine: ImageEngine,
+        preferredModel: String = "flux",
+        enhancePrompt: Boolean = true,
+        negativePrompt: String = "",
+        forcedSeed: Int? = null
+    ): ImageGenerationResult {
         val useGemini = engine == ImageEngine.GEMINI_NANO && isFirebaseReady
         if (!useGemini) {
-            return openSourceClient.generatePollinationsImage(prompt, aspectOption)
+            return openSourceClient.generatePollinationsImage(
+                prompt = prompt,
+                aspectOption = aspectOption,
+                preferredModel = preferredModel,
+                enhancePrompt = enhancePrompt,
+                negativePrompt = negativePrompt,
+                forcedSeed = forcedSeed
+            )
         }
         val model = buildImageModel(aspectOption.aspectRatio)
         val bitmap = withTimeout(IMAGE_TIMEOUT_MS) {
@@ -281,9 +299,13 @@ class OfuqAiRepository(
                 ?.content?.parts?.filterIsInstance<ImagePart>()
                 ?.firstOrNull()?.image
         }
-        return bitmap ?: throw IllegalStateException(
-            "لم يُرجع Nano Banana صورة. جرّب محرك (مفتوح مجاني - Pollinations) أو تحقق من خطة Blaze."
-        )
+        return if (bitmap != null) {
+            ImageGenerationResult(bitmap = bitmap, modelUsed = MODEL_IMAGE, seed = 0)
+        } else {
+            throw IllegalStateException(
+                "لم يُرجع Nano Banana صورة. جرّب محرك (مفتوح مجاني - Pollinations) أو تحقق من خطة Blaze."
+            )
+        }
     }
 
     suspend fun editImage(
@@ -291,10 +313,10 @@ class OfuqAiRepository(
         editInstruction: String,
         aspectOption: ImageAspectOption,
         engine: ImageEngine
-    ): Bitmap {
+    ): ImageGenerationResult {
         if (engine != ImageEngine.GEMINI_NANO || !isFirebaseReady) {
             throw IllegalStateException(
-                "تعديل الصور الموجودة (Image-to-Image) يتطلب محرك Gemini Nano Banana مع إعداد Firebase. يمكنك استخدام وضع (توليد صورة) الآن مجاناً عبر Pollinations."
+                "تعديل الصور الموجودة (Image-to-Image) يتطلب محرك Gemini Nano Banana مع إعداد Firebase. يمكنك توليد صور جديدة مجاناً الآن عبر Pollinations."
             )
         }
         val model = buildImageModel(aspectOption.aspectRatio)
@@ -309,8 +331,12 @@ class OfuqAiRepository(
                 ?.content?.parts?.filterIsInstance<ImagePart>()
                 ?.firstOrNull()?.image
         }
-        return bitmap ?: throw IllegalStateException(
-            "لم يُرجع النموذج صورة معدّلة. جرّب وصف التعديل بشكل أوضح أو تحقق من صلاحيات توليد الصور في المشروع."
-        )
+        return if (bitmap != null) {
+            ImageGenerationResult(bitmap = bitmap, modelUsed = MODEL_IMAGE, seed = 0)
+        } else {
+            throw IllegalStateException(
+                "لم يُرجع النموذج صورة معدّلة. جرّب وصف التعديل بشكل أوضح."
+            )
+        }
     }
 }

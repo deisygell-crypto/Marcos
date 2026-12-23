@@ -3,9 +3,12 @@ package com.example.ui.code
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.ai.DEFAULT_POLLINATIONS_TEXT_MODELS
 import com.example.data.ai.OfuqAiRepository
 import com.example.data.local.CodeSnippetEntity
 import com.example.data.local.OfuqLocalRepository
+import com.example.data.settings.AiProvider
+import com.example.data.settings.UserSettings
 import com.example.data.settings.UserSettingsRepository
 import com.example.ui.components.extractFirstHtmlBlock
 import kotlinx.coroutines.CancellationException
@@ -38,6 +41,8 @@ val CODE_ACTIONS = listOf(
     "شرح الكود"
 )
 
+private val FENCED_CODE_REGEX = Regex("```([a-zA-Z0-9_+#.-]*)\\s*\\n([\\s\\S]*?)```")
+
 sealed interface CodeUiState {
     data object Idle : CodeUiState
     data object Loading : CodeUiState
@@ -51,6 +56,18 @@ class CodeStudioViewModel(
     private val localRepo: OfuqLocalRepository,
     private val settingsRepo: UserSettingsRepository
 ) : ViewModel() {
+
+    val activeSettings: StateFlow<UserSettings> = settingsRepo.settings
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserSettings())
+
+    private val _freeTextModels = MutableStateFlow(DEFAULT_POLLINATIONS_TEXT_MODELS)
+    val freeTextModels: StateFlow<List<String>> = _freeTextModels.asStateFlow()
+
+    private val _isRefreshingModels = MutableStateFlow(false)
+    val isRefreshingModels: StateFlow<Boolean> = _isRefreshingModels.asStateFlow()
+
+    private val _activeModelLabel = MutableStateFlow<String?>(null)
+    val activeModelLabel: StateFlow<String?> = _activeModelLabel.asStateFlow()
 
     private val _selectedLanguage = MutableStateFlow(CODE_LANGUAGES.first())
     val selectedLanguage: StateFlow<String> = _selectedLanguage.asStateFlow()
@@ -71,6 +88,51 @@ class CodeStudioViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private var activeJob: Job? = null
+
+    init {
+        refreshFreeModels(forceRefresh = false)
+    }
+
+    fun refreshFreeModels(forceRefresh: Boolean = true) {
+        viewModelScope.launch {
+            _isRefreshingModels.value = true
+            try {
+                _freeTextModels.value = aiRepo.getLiveFreeTextModels(forceRefresh)
+            } finally {
+                _isRefreshingModels.value = false
+            }
+        }
+    }
+
+    fun selectQuickProviderAndModel(provider: AiProvider, modelId: String? = null) {
+        viewModelScope.launch {
+            settingsRepo.updateProvider(provider)
+            if (!modelId.isNullOrBlank()) {
+                settingsRepo.updateModelId(provider, modelId)
+            }
+        }
+    }
+
+    fun extractPrimaryCodeAndExtension(language: String, raw: String): Pair<String, String> {
+        val html = extractFirstHtmlBlock(raw)
+        if (!html.isNullOrBlank()) {
+            return html to "html"
+        }
+        val match = FENCED_CODE_REGEX.find(raw)
+        val langHint = match?.groupValues?.getOrNull(1).orEmpty().lowercase()
+        val codeContent = match?.groupValues?.getOrNull(2)?.trim()?.takeIf { it.isNotBlank() } ?: raw
+        val ext = when {
+            langHint in listOf("html", "htm") || language.contains("HTML", ignoreCase = true) -> "html"
+            langHint in listOf("kt", "kotlin") || language.contains("Kotlin", ignoreCase = true) -> "kt"
+            langHint in listOf("py", "python") || language.contains("Python", ignoreCase = true) -> "py"
+            langHint in listOf("dart", "flutter") || language.contains("Dart", ignoreCase = true) -> "dart"
+            langHint in listOf("js", "javascript") || language.contains("JavaScript", ignoreCase = true) -> "js"
+            langHint == "sql" || language.contains("SQL", ignoreCase = true) -> "sql"
+            langHint in listOf("cpp", "c++", "cc") || language.contains("C++", ignoreCase = true) -> "cpp"
+            else -> "txt"
+        }
+        return codeContent to ext
+    }
 
     fun selectLanguage(lang: String) {
         _selectedLanguage.value = lang
@@ -113,11 +175,15 @@ class CodeStudioViewModel(
         activeJob = viewModelScope.launch {
             try {
                 val settings = settingsRepo.settings.first()
+                _activeModelLabel.value = settings.modelIdFor(settings.provider)
                 val output = aiRepo.streamCodeGeneration(
                     settings = settings,
                     language = language,
                     action = action,
                     prompt = finalPrompt,
+                    onModelUsed = { usedModel ->
+                        _activeModelLabel.value = usedModel
+                    },
                     onDelta = { partial ->
                         _uiState.value = CodeUiState.Streaming(partial)
                     }
