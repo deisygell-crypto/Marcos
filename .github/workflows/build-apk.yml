@@ -56,7 +56,8 @@ jobs:
             echo "Found app/google-services.json"
             ls -lh app/google-services.json
           else
-            echo "::warning::app/google-services.json is missing! Firebase AI Logic will not work at runtime until you push app/google-services.json or add the GOOGLE_SERVICES_JSON secret."
+            echo "::error::app/google-services.json is missing! Push app/google-services.json or add the GOOGLE_SERVICES_JSON GitHub secret, otherwise FirebaseApp will fail at runtime."
+            exit 1
           fi
 
       - name: Ensure Android SDK platform 37 is available
