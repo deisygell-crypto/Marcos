@@ -1,6 +1,6 @@
 {
-  "name": "أفق AI",
-  "description": "مساعد ذكاء اصطناعي متكامل يدعم النماذج مفتوحة المصدر (Pollinations, OpenRouter, Groq, Ollama) وGemini مع استوديو برمجة ومعاينة حية واستوديو صور.",
+  "name": "SM27",
+  "description": "لعبة إدارة كرة القدم SM27 بمحرك مباريات 2D مباشر وتكتيكات حديثة وبناء لعب وانتقالات ودوري 12 فريقاً.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

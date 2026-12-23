@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "OfuqAI"
+rootProject.name = "SM27"
 
 include(":app")

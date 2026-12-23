@@ -14,14 +14,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Brush
-import androidx.compose.material.icons.filled.ChatBubble
-import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.outlined.Brush
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.Code
-import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.outlined.EmojiEvents
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Storefront
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -40,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -49,84 +53,58 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.core.configureAppCheck
-import com.example.data.ai.OfuqAiRepository
-import com.example.data.local.OfuqDatabase
-import com.example.data.local.OfuqLocalRepository
-import com.example.data.settings.UserSettingsRepository
-import com.example.ui.chat.ChatScreen
-import com.example.ui.chat.ChatViewModel
-import com.example.ui.code.CodeStudioScreen
-import com.example.ui.code.CodeStudioViewModel
-import com.example.ui.images.ImageStudioScreen
-import com.example.ui.images.ImageStudioViewModel
-import com.example.ui.settings.SettingsScreen
-import com.example.ui.settings.SettingsViewModel
-import com.example.ui.theme.OfuqTheme
+import com.example.sm27.data.CareerRepository
+import com.example.sm27.data.Sm27Database
+import com.example.sm27.ui.Sm27ViewModel
+import com.example.sm27.ui.screens.CareerScreen
+import com.example.sm27.ui.screens.ClubSelectionScreen
+import com.example.sm27.ui.screens.HubScreen
+import com.example.sm27.ui.screens.LeagueScreen
+import com.example.sm27.ui.screens.LiveMatchScreen
+import com.example.sm27.ui.screens.MarketScreen
+import com.example.sm27.ui.screens.TacticsScreen
+import com.example.ui.theme.PitchEmerald
+import com.example.ui.theme.Sm27Theme
 import kotlinx.coroutines.launch
 
-enum class OfuqTab(
+enum class Sm27Tab(
     val labelRes: Int,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
     val testTag: String
 ) {
-    CHAT(R.string.nav_chat, Icons.Filled.ChatBubble, Icons.Outlined.ChatBubbleOutline, "nav_chat"),
-    CODE(R.string.nav_code, Icons.Filled.Code, Icons.Outlined.Code, "nav_code"),
-    IMAGES(R.string.nav_images, Icons.Filled.Brush, Icons.Outlined.Brush, "nav_images"),
-    SETTINGS(R.string.nav_settings, Icons.Filled.Tune, Icons.Outlined.Tune, "nav_settings")
+    HUB(R.string.nav_hub, Icons.Filled.Home, Icons.Outlined.Home, "nav_hub"),
+    TACTICS(R.string.nav_tactics, Icons.Filled.GridView, Icons.Outlined.GridView, "nav_tactics"),
+    MARKET(R.string.nav_market, Icons.Filled.Storefront, Icons.Outlined.Storefront, "nav_market"),
+    LEAGUE(R.string.nav_league, Icons.Filled.EmojiEvents, Icons.Outlined.EmojiEvents, "nav_league"),
+    CAREER(R.string.nav_career, Icons.Filled.Settings, Icons.Outlined.Settings, "nav_career")
 }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        // STEP 1: Configure App Check with launch intent before any UI or Firebase operations
-        configureAppCheck(this, intent)
-
         enableEdgeToEdge()
 
-        val db = OfuqDatabase.getInstance(applicationContext)
-        val localRepo = OfuqLocalRepository(db.ofuqDao())
-        val settingsRepo = UserSettingsRepository(applicationContext)
-        val aiRepo = OfuqAiRepository()
-
+        val db = Sm27Database.getInstance(applicationContext)
+        val careerRepo = CareerRepository(db.dao())
         val factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return when {
-                    modelClass.isAssignableFrom(ChatViewModel::class.java) ->
-                        ChatViewModel(application, localRepo, settingsRepo, aiRepo) as T
-                    modelClass.isAssignableFrom(CodeStudioViewModel::class.java) ->
-                        CodeStudioViewModel(aiRepo, localRepo, settingsRepo) as T
-                    modelClass.isAssignableFrom(ImageStudioViewModel::class.java) ->
-                        ImageStudioViewModel(application, aiRepo, localRepo, settingsRepo) as T
-                    modelClass.isAssignableFrom(SettingsViewModel::class.java) ->
-                        SettingsViewModel(application, settingsRepo, localRepo, aiRepo) as T
-                    else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
+                if (modelClass.isAssignableFrom(Sm27ViewModel::class.java)) {
+                    return Sm27ViewModel(careerRepo) as T
                 }
+                throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
             }
         }
 
         setContent {
-            val settingsViewModel: SettingsViewModel = viewModel(factory = factory)
-            val chatViewModel: ChatViewModel = viewModel(factory = factory)
-            val codeViewModel: CodeStudioViewModel = viewModel(factory = factory)
-            val imageViewModel: ImageStudioViewModel = viewModel(factory = factory)
-
-            val settings by settingsViewModel.settings.collectAsStateWithLifecycle()
-
-            OfuqTheme(themeMode = settings.themeMode) {
+            val vm: Sm27ViewModel = viewModel(factory = factory)
+            Sm27Theme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    OfuqAppShell(
-                        chatViewModel = chatViewModel,
-                        codeViewModel = codeViewModel,
-                        imageViewModel = imageViewModel,
-                        settingsViewModel = settingsViewModel
-                    )
+                    Sm27AppShell(viewModel = vm)
                 }
             }
         }
@@ -134,25 +112,78 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun OfuqAppShell(
-    chatViewModel: ChatViewModel,
-    codeViewModel: CodeStudioViewModel,
-    imageViewModel: ImageStudioViewModel,
-    settingsViewModel: SettingsViewModel
-) {
-    var currentTab by rememberSaveable { mutableStateOf(OfuqTab.CHAT) }
+private fun Sm27AppShell(viewModel: Sm27ViewModel) {
+    val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
+    val career by viewModel.career.collectAsStateWithLifecycle()
+    val liveMatch by viewModel.liveMatch.collectAsStateWithLifecycle()
+    val matchSpeed by viewModel.matchSpeed.collectAsStateWithLifecycle()
+    val clubs by viewModel.availableClubs.collectAsStateWithLifecycle()
+    val saveSlots by viewModel.saveSlots.collectAsStateWithLifecycle()
+
+    var currentTab by rememberSaveable { mutableStateOf(Sm27Tab.HUB) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-
-    val showToast: (String) -> Unit = { message ->
-        scope.launch {
-            snackbarHostState.showSnackbar(message)
-        }
+    val showMessage: (String) -> Unit = { msg ->
+        scope.launch { snackbarHostState.showSnackbar(msg) }
     }
 
-    // Back from secondary tabs returns to Chat
-    BackHandler(enabled = currentTab != OfuqTab.CHAT) {
-        currentTab = OfuqTab.CHAT
+    if (isLoading) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = PitchEmerald)
+        }
+        return
+    }
+
+    val activeCareer = career
+    if (activeCareer == null) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            contentWindowInsets = WindowInsets.safeDrawing
+        ) { innerPadding ->
+            ClubSelectionScreen(
+                clubs = clubs,
+                onStartCareer = { name, clubId ->
+                    viewModel.startNewCareer(name, clubId)
+                },
+                modifier = Modifier.padding(innerPadding)
+            )
+        }
+        return
+    }
+
+    // Immersive Full-Screen Live Match
+    val activeMatch = liveMatch
+    if (activeMatch != null) {
+        BackHandler { viewModel.toggleMatchPause() }
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            contentWindowInsets = WindowInsets.safeDrawing
+        ) { innerPadding ->
+            LiveMatchScreen(
+                match = activeMatch,
+                userClub = activeCareer.userClub,
+                speed = matchSpeed,
+                autoSkipGoalReplay = activeCareer.autoSkipGoalReplay,
+                autoSkipVarReplay = activeCareer.autoSkipVarReplay,
+                onSetSpeed = viewModel::setMatchSpeed,
+                onTogglePause = viewModel::toggleMatchPause,
+                onSkipMatch = viewModel::skipCurrentLiveMatch,
+                onToggleGoalReplay = viewModel::setAutoSkipGoalReplay,
+                onToggleVarReplay = viewModel::setAutoSkipVarReplay,
+                onResolveVarNow = viewModel::resolveActiveVarNow,
+                onDismissGoalReplay = viewModel::dismissGoalReplay,
+                onTriggerShout = viewModel::triggerShout,
+                onUpdateLiveTactics = viewModel::updateLiveTactics,
+                onMakeSub = viewModel::makeLiveSubstitution,
+                onFinishMatch = viewModel::finishLiveMatchAndAdvance,
+                modifier = Modifier.padding(innerPadding)
+            )
+        }
+        return
+    }
+
+    BackHandler(enabled = currentTab != Sm27Tab.HUB) {
+        currentTab = Sm27Tab.HUB
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -161,14 +192,14 @@ private fun OfuqAppShell(
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             contentWindowInsets = WindowInsets.safeDrawing,
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
                 if (!useRail) {
                     NavigationBar(
                         containerColor = MaterialTheme.colorScheme.surface,
                         tonalElevation = 4.dp
                     ) {
-                        OfuqTab.entries.forEach { tab ->
+                        Sm27Tab.entries.forEach { tab ->
                             val selected = currentTab == tab
                             NavigationBarItem(
                                 selected = selected,
@@ -180,7 +211,7 @@ private fun OfuqAppShell(
                                         contentDescription = stringResource(tab.labelRes)
                                     )
                                 },
-                                label = { Text(stringResource(tab.labelRes)) }
+                                label = { Text(stringResource(tab.labelRes), maxLines = 1) }
                             )
                         }
                     }
@@ -197,7 +228,7 @@ private fun OfuqAppShell(
                         containerColor = MaterialTheme.colorScheme.surface,
                         modifier = Modifier.windowInsetsPadding(WindowInsets(0))
                     ) {
-                        OfuqTab.entries.forEach { tab ->
+                        Sm27Tab.entries.forEach { tab ->
                             val selected = currentTab == tab
                             NavigationRailItem(
                                 selected = selected,
@@ -217,23 +248,76 @@ private fun OfuqAppShell(
 
                 Box(modifier = Modifier.weight(1f).fillMaxSize()) {
                     when (currentTab) {
-                        OfuqTab.CHAT -> ChatScreen(
-                            viewModel = chatViewModel,
-                            onShowMessage = showToast,
-                            onNavigateToCode = { currentTab = OfuqTab.CODE },
-                            onNavigateToImages = { currentTab = OfuqTab.IMAGES }
+                        Sm27Tab.HUB -> HubScreen(
+                            career = activeCareer,
+                            onPlayNextMatch = { viewModel.startNextMatch() },
+                            onQuickSkipNextMatch = { viewModel.quickSkipNextMatch() },
+                            onRunTraining = { focus -> showMessage(viewModel.runDailyTraining(focus)) },
+                            onStartNextSeason = { viewModel.startNextSeason() },
+                            onNavigateTactics = { currentTab = Sm27Tab.TACTICS },
+                            onNavigateMarket = { currentTab = Sm27Tab.MARKET },
+                            onNavigateLeague = { currentTab = Sm27Tab.LEAGUE },
+                            onNavigateCareer = { currentTab = Sm27Tab.CAREER },
+                            onQuickSave = { viewModel.saveToSlot(1, showMessage) }
                         )
-                        OfuqTab.CODE -> CodeStudioScreen(
-                            viewModel = codeViewModel,
-                            onShowMessage = showToast
+                        Sm27Tab.TACTICS -> TacticsScreen(
+                            club = activeCareer.userClub,
+                            lastTrainingNote = activeCareer.lastTrainingNote,
+                            onUpdateTactics = viewModel::updateUserTactics,
+                            onApplyPreset = { preset ->
+                                viewModel.applyManagerPreset(preset)
+                                showMessage("تم تطبيق تكتيك ${preset.coachNameAr} (${preset.styleTitleAr})!")
+                            },
+                            onRunTraining = { focus -> showMessage(viewModel.runDailyTraining(focus)) },
+                            onSwapPlayers = viewModel::swapPlayers,
+                            onMoveSlot = viewModel::updateCustomSlotPosition,
+                            onAddArrow = viewModel::addRunArrow,
+                            onUndoArrow = viewModel::undoRunArrow,
+                            onClearDrawings = viewModel::clearTacticalDrawings,
+                            onAssignRole = viewModel::setPlayerTacticalRole,
+                            onRenewContract = viewModel::renewPlayerContract,
+                            onPromoteYouth = viewModel::promoteAcademyPlayer,
+                            onShowMessage = showMessage
                         )
-                        OfuqTab.IMAGES -> ImageStudioScreen(
-                            viewModel = imageViewModel,
-                            onShowMessage = showToast
+                        Sm27Tab.MARKET -> MarketScreen(
+                            career = activeCareer,
+                            onBuyPlayer = viewModel::buyPlayer,
+                            onPayReleaseClause = viewModel::payReleaseClause,
+                            onLoanInPlayer = viewModel::loanInPlayer,
+                            onApproachPreContract = viewModel::approachPreContract,
+                            onRenewContract = viewModel::renewPlayerContract,
+                            onAssignRole = viewModel::setPlayerTacticalRole,
+                            onRespondOffer = viewModel::respondToIncomingOffer,
+                            onSignFreeAgent = viewModel::signFreeAgent,
+                            onSellPlayer = viewModel::sellPlayer,
+                            onPromoteYouth = viewModel::promoteAcademyPlayer,
+                            onScoutProspect = viewModel::scoutNewProspect,
+                            onUpgradeFacility = viewModel::upgradeFacility,
+                            onShowMessage = showMessage
                         )
-                        OfuqTab.SETTINGS -> SettingsScreen(
-                            viewModel = settingsViewModel,
-                            onShowMessage = showToast
+                        Sm27Tab.LEAGUE -> LeagueScreen(
+                            career = activeCareer,
+                            onPlayCupMatch = viewModel::startCupMatch,
+                            onPlayInternational = viewModel::startInternationalMatch
+                        )
+                        Sm27Tab.CAREER -> CareerScreen(
+                            career = activeCareer,
+                            saveSlots = saveSlots,
+                            matchSpeed = matchSpeed,
+                            onSetMatchSpeed = viewModel::setMatchSpeed,
+                            onToggleGoalReplay = viewModel::setAutoSkipGoalReplay,
+                            onToggleVarReplay = viewModel::setAutoSkipVarReplay,
+                            onSaveSlot = { slot -> viewModel.saveToSlot(slot, showMessage) },
+                            onLoadSlot = { slot -> viewModel.loadFromSlot(slot, showMessage) },
+                            onDeleteSlot = { slot -> viewModel.deleteSaveSlot(slot, showMessage) },
+                            onAcceptJobOffer = viewModel::acceptJobOffer,
+                            onRejectJobOffer = viewModel::rejectJobOffer,
+                            onRequestJobOffer = { showMessage(viewModel.requestJobOffers()) },
+                            onShowMessage = showMessage,
+                            onResetCareer = {
+                                currentTab = Sm27Tab.HUB
+                                viewModel.resetCareer()
+                            }
                         )
                     }
                 }

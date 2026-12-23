@@ -1,92 +1,74 @@
 <resources>
-    <string name="app_name">أفق AI</string>
+    <string name="app_name">SM27</string>
 
     <!-- Navigation -->
-    <string name="nav_chat">المحادثة</string>
-    <string name="nav_code">البرمجة</string>
-    <string name="nav_images">الصور</string>
-    <string name="nav_settings">التخصيص</string>
+    <string name="nav_hub">النادي</string>
+    <string name="nav_tactics">التكتيك</string>
+    <string name="nav_market">السوق</string>
+    <string name="nav_league">الدوري</string>
+    <string name="nav_career">المسيرة</string>
 
-    <!-- Chat Screen -->
-    <string name="chat_title">أفق AI</string>
-    <string name="chat_new">محادثة جديدة</string>
-    <string name="chat_history">السجل</string>
-    <string name="chat_input_hint">اكتب سؤالك، كودك، أو فكرتك…</string>
-    <string name="chat_attach_image">إرفاق صورة</string>
-    <string name="chat_remove_image">إزالة الصورة</string>
-    <string name="chat_send">إرسال</string>
-    <string name="chat_stop">إيقاف</string>
-    <string name="chat_copy">نسخ</string>
-    <string name="chat_share">مشاركة</string>
-    <string name="chat_copied">تم النسخ إلى الحافظة</string>
-    <string name="chat_welcome_title">مساعدك الذكي المتكامل</string>
-    <string name="chat_welcome_subtitle">محادثات مفتوحة، برمجة حقيقية، بناء تطبيقات، وتحليل صور فورياً.</string>
-    <string name="chat_thinking">جاري التفكير والتوليد…</string>
-    <string name="chat_no_history">لا توجد محادثات محفوظة بعد</string>
-    <string name="chat_delete">حذف المحادثة</string>
-    <string name="chat_search_history">ابحث في المحادثات…</string>
-    <string name="chat_error_prefix">حدث خطأ حقيقي من النموذج:</string>
-    <string name="chat_retry">إعادة المحاولة</string>
+    <!-- Club Selection -->
+    <string name="select_club_title">SM27</string>
+    <string name="select_club_subtitle">إصدار الموسم 2026/27 • اختر ناديك وابدأ المجد</string>
+    <string name="manager_name_label">اسم المدرب</string>
+    <string name="manager_name_default">المدرب</string>
+    <string name="start_career_cta">ابدأ المسيرة التدريبية</string>
 
-    <!-- Code Studio -->
-    <string name="code_title">استوديو البرمجة</string>
-    <string name="code_subtitle">توليد، إصلاح، تطوير وشرح كود حقيقي قابل للتنفيذ</string>
-    <string name="code_prompt_hint">صف التطبيق أو الدالة أو الكود المطلوب بالتفصيل…</string>
-    <string name="code_generate">تنفيذ وبناء الكود</string>
-    <string name="code_preview_web">معاينة حية</string>
-    <string name="code_hide_preview">إخفاء المعاينة</string>
-    <string name="code_save_snippet">حفظ</string>
-    <string name="code_saved_library">المكتبة المحفوظة</string>
-    <string name="code_empty_library">لم تحفظ أي أكواد بعد</string>
-    <string name="code_saved_toast">تم حفظ الكود في مكتبتك المحلية</string>
+    <!-- Hub -->
+    <string name="hub_play_match">العب المباراة</string>
+    <string name="hub_next_match">المباراة القادمة</string>
+    <string name="hub_budget">الميزانية</string>
+    <string name="hub_chemistry">التناغم</string>
+    <string name="hub_morale">الروح</string>
+    <string name="hub_season_end">انتهى الموسم! ابدأ موسماً جديداً</string>
+    <string name="hub_new_season">موسم جديد 2027/28</string>
+    <string name="hub_mini_table">ترتيب الدوري</string>
+    <string name="hub_form">آخر النتائج</string>
 
-    <!-- Image Studio -->
-    <string name="image_title">استوديو الصور</string>
-    <string name="image_mode_generate">توليد صورة</string>
-    <string name="image_mode_edit">تعديل صورة</string>
-    <string name="image_prompt_generate_hint">صف الصورة التي تريد توليدها بدقة…</string>
-    <string name="image_prompt_edit_hint">اكتب التعديلات المطلوبة على الصورة المختارة…</string>
-    <string name="image_pick_photo">اختر صورة للتعديل</string>
-    <string name="image_change_photo">تغيير الصورة</string>
-    <string name="image_generate_action">توليد الآن</string>
-    <string name="image_edit_action">تطبيق التعديل الآن</string>
-    <string name="image_generating">جاري إنشاء الصورة بالذكاء الاصطناعي…</string>
-    <string name="image_save_gallery">حفظ في المعرض</string>
-    <string name="image_saved_gallery">تم حفظ الصورة في معرض الصور</string>
-    <string name="image_save_failed">تعذر حفظ الصورة</string>
-    <string name="image_edit_this">تعديل هذه الصورة</string>
-    <string name="image_gallery_title">إبداعاتك المحفوظة</string>
-    <string name="image_gallery_empty">لا توجد صور مولّدة بعد</string>
-    <string name="image_need_source">اختر صورة من جهازك أولاً لبدء التعديل</string>
-    <string name="image_enhance_label">تحسين الوصف تلقائياً</string>
-    <string name="image_negative_hint">عناصر تريد استبعادها (اختياري): ضبابية، نصوص، تشوه…</string>
-    <string name="image_variation">نسخة جديدة</string>
-    <string name="image_refresh_models">تحديث النماذج</string>
+    <!-- Tactics -->
+    <string name="tactics_title">التكتيك والتشكيلة</string>
+    <string name="tactics_formation">الخطة</string>
+    <string name="tactics_swap_hint">اضغط على لاعبين للتبديل بين التشكيلة الأساسية والاحتياط</string>
+    <string name="tactics_bench">دكة البدلاء</string>
+    <string name="tactics_attack">الهجوم</string>
+    <string name="tactics_midfield">الوسط</string>
+    <string name="tactics_defense">الدفاع</string>
 
-    <!-- Model Picker & Export -->
-    <string name="model_picker_title">التبديل السريع بين النماذج</string>
-    <string name="model_picker_subtitle">اختر نموذجاً مجانياً بدون مفتاح API مع تحويل تلقائي ذكي عند الضغط</string>
-    <string name="model_picker_live_free">النماذج المجانية المتاحة الآن</string>
-    <string name="chat_export_conversation">تصدير المحادثة</string>
-    <string name="code_download_file">تنزيل الملف</string>
-    <string name="code_downloaded_toast">تم حفظ الملف في مجلد التنزيلات (Downloads/OfuqAI)</string>
-    <string name="code_download_failed_toast">تعذر حفظ الملف على الجهاز</string>
-    <string name="code_fullscreen_preview">ملء الشاشة</string>
-    <string name="code_close_fullscreen">إغلاق المعاينة</string>
+    <!-- Transfers & Finance -->
+    <string name="market_title">الانتقالات والمالية</string>
+    <string name="market_tab_buy">شراء لاعبين</string>
+    <string name="market_tab_sell">قائمتي والبيع</string>
+    <string name="market_tab_club">تطوير النادي</string>
+    <string name="market_search_hint">ابحث باسم اللاعب أو النادي…</string>
+    <string name="market_buy">شراء</string>
+    <string name="market_sell">بيع</string>
+    <string name="market_upgrade">تطوير</string>
+    <string name="market_max_level">المستوى الأقصى</string>
 
-    <!-- Settings Screen -->
-    <string name="settings_title">التخصيص والقدرات</string>
-    <string name="settings_persona_title">شخصية الذكاء والتعليمات المخصصة</string>
-    <string name="settings_persona_hint">اكتب أي تعليمات لتوجيه أسلوب وطريقة رد الذكاء…</string>
-    <string name="settings_model_title">سرعة وعمق التفكير</string>
-    <string name="settings_temp_title">مستوى الإبداع (Temperature)</string>
-    <string name="settings_theme_title">مظهر التطبيق</string>
-    <string name="settings_clear_history">مسح جميع المحادثات المحلية</string>
-    <string name="settings_clear_confirm_title">تأكيد المسح</string>
-    <string name="settings_clear_confirm_body">سيتم حذف جميع المحادثات والأكواد والصور المحفوظة محلياً من الجهاز. هل أنت متأكد؟</string>
-    <string name="settings_cancel">إلغاء</string>
-    <string name="settings_confirm_delete">مسح الكل</string>
-    <string name="settings_cleared_toast">تم مسح السجل المحلي بنجاح</string>
-    <string name="settings_models_info_title">حالة النماذج الحقيقية المتصلة</string>
-    <string name="settings_models_info_body">يدعم التطبيق عدة محركات حقيقية بدون محاكاة أو بيانات وهمية:\n• النماذج المجانية بدون مفتاح (Pollinations) مع تحويل تلقائي ذكي بين عدة نماذج عند الضغط.\n• OpenRouter و Groq و Ollama / Custom عبر البث المباشر SSE.\n• جميع المزوّدين يلتزمون بمعايير الأمان المسؤولة.</string>
+    <!-- League -->
+    <string name="league_title">دوري SM27 الممتاز</string>
+    <string name="league_tab_table">الترتيب</string>
+    <string name="league_tab_fixtures">المباريات</string>
+    <string name="league_tab_scorers">الهدافون</string>
+
+    <!-- Live Match -->
+    <string name="match_kickoff">انطلاق</string>
+    <string name="match_pause">إيقاف</string>
+    <string name="match_resume">متابعة</string>
+    <string name="match_subs">تبديلات</string>
+    <string name="match_tactics">تكتيك</string>
+    <string name="match_stats">إحصائيات</string>
+    <string name="match_commentary">التعليق</string>
+    <string name="match_full_time">نهاية المباراة</string>
+    <string name="match_finish">العودة إلى النادي</string>
+    <string name="match_goal_banner">هدف!</string>
+
+    <!-- Career -->
+    <string name="career_title">إعدادات المسيرة</string>
+    <string name="career_new_game">بدء مسيرة جديدة (تغيير النادي)</string>
+    <string name="career_reset_confirm_title">تأكيد إعادة الضبط</string>
+    <string name="career_reset_confirm_body">سيتم مسح المسيرة الحالية والبدء من اختيار النادي من جديد. هل أنت متأكد؟</string>
+    <string name="career_cancel">إلغاء</string>
+    <string name="career_confirm">تأكيد</string>
 </resources>
