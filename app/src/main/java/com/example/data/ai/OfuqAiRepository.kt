@@ -2,6 +2,9 @@ package com.example.data.ai
 
 import android.graphics.Bitmap
 import android.util.Log
+import com.example.core.isFirebaseReady
+import com.example.data.settings.AiProvider
+import com.example.data.settings.ImageEngine
 import com.example.data.settings.ModelDepth
 import com.example.data.settings.UserSettings
 import com.google.firebase.Firebase
@@ -57,7 +60,9 @@ enum class ImageAspectOption(val labelAr: String, val ratioKey: String, val aspe
     CLASSIC_V("3:4 بورتريه", "3:4", AspectRatio.PORTRAIT_3x4)
 }
 
-class OfuqAiRepository {
+class OfuqAiRepository(
+    private val openSourceClient: OpenSourceAiClient = OpenSourceAiClient()
+) {
 
     private fun buildTextModel(
         modelName: String,
@@ -92,9 +97,7 @@ class OfuqAiRepository {
         )
 
     private fun isTransientAiFailure(e: Exception): Boolean {
-        if (e is RequestTimeoutException || e is QuotaExceededException) {
-            return true
-        }
+        if (e is RequestTimeoutException || e is QuotaExceededException) return true
         if (e is ServerException) {
             val message = e.message.orEmpty().lowercase()
             if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
@@ -106,11 +109,15 @@ class OfuqAiRepository {
         return false
     }
 
-    private suspend fun <T> runWithFallback(
+    private suspend fun <T> runGeminiWithFallback(
         settings: UserSettings,
         overrideInstruction: String? = null,
         block: suspend (GenerativeModel, String) -> T
     ): T {
+        if (!isFirebaseReady) {
+            throw IllegalStateException("Firebase غير مُعدّ في هذه النسخة (google-services.json غير موجود). تم التبديل التلقائي إلى النماذج المفتوحة — اختر مزوّداً مفتوحاً من الإعدادات.")
+        }
+
         val instruction = overrideInstruction ?: settings.systemInstruction
 
         if (settings.modelDepth == ModelDepth.FAST) {
@@ -145,44 +152,62 @@ class OfuqAiRepository {
             return withTimeout(PRIMARY_TIMEOUT_MS) { block(primaryModel, MODEL_PRIMARY) }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
-            Log.w(TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
+            Log.w(TAG, "Primary Gemini timed out; falling back", e)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!isTransientAiFailure(e)) {
-                throw e
-            }
-            Log.w(TAG, "Primary model hit transient error; falling back to $MODEL_FALLBACK", e)
+            if (!isTransientAiFailure(e)) throw e
+            Log.w(TAG, "Primary Gemini hit transient error; falling back to $MODEL_FALLBACK", e)
         }
         return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallbackModel, MODEL_FALLBACK) }
     }
 
     suspend fun streamChatTurn(
         settings: UserSettings,
-        history: List<Content>,
+        historyPairs: List<Pair<String, String>>,
         userPrompt: String,
         attachedImage: Bitmap?,
         onDelta: (String) -> Unit
     ): String {
-        val turnContent = content("user") {
-            if (attachedImage != null) {
-                image(attachedImage)
-            }
-            text(userPrompt)
+        val activeProvider = if (settings.provider == AiProvider.GEMINI_FIREBASE && !isFirebaseReady) {
+            AiProvider.POLLINATIONS
+        } else {
+            settings.provider
         }
 
-        return runWithFallback(settings = settings) { model, usedModel ->
-            Log.d(TAG, "Streaming chat turn with $usedModel")
-            val chat = model.startChat(history = history)
-            val buffer = StringBuilder()
-            chat.sendMessageStream(turnContent).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) {
-                    buffer.append(delta)
-                    onDelta(buffer.toString())
-                }
+        return if (activeProvider == AiProvider.GEMINI_FIREBASE) {
+            val historyContents: List<Content> = historyPairs.map { (role, text) ->
+                val geminiRole = if (role == "user") "user" else "model"
+                content(geminiRole) { text(text) }
             }
-            buffer.toString()
+            val turnContent = content("user") {
+                if (attachedImage != null) image(attachedImage)
+                text(userPrompt)
+            }
+            runGeminiWithFallback(settings = settings) { model, usedModel ->
+                Log.d(TAG, "Streaming Gemini chat with $usedModel")
+                val chat = model.startChat(history = historyContents)
+                val buffer = StringBuilder()
+                chat.sendMessageStream(turnContent).collect { chunk ->
+                    val delta = chunk.text
+                    if (!delta.isNullOrEmpty()) {
+                        buffer.append(delta)
+                        onDelta(buffer.toString())
+                    }
+                }
+                buffer.toString()
+            }
+        } else {
+            Log.d(TAG, "Streaming Open-Source chat via $activeProvider (${settings.modelIdFor(activeProvider)})")
+            openSourceClient.streamChatCompletion(
+                provider = activeProvider,
+                settings = settings,
+                systemInstruction = settings.systemInstruction,
+                historyPairs = historyPairs,
+                userPrompt = userPrompt,
+                attachedImage = attachedImage,
+                onDelta = onDelta
+            )
         }
     }
 
@@ -204,27 +229,51 @@ class OfuqAiRepository {
             append("أضف بعد الكود شرحاً موجزاً باللغة العربية لطريقة التشغيل وأهم النقاط.")
         }
 
-        return runWithFallback(
-            settings = settings,
-            overrideInstruction = codeInstruction
-        ) { model, usedModel ->
-            Log.d(TAG, "Streaming code generation with $usedModel")
-            val buffer = StringBuilder()
-            model.generateContentStream(prompt).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) {
-                    buffer.append(delta)
-                    onDelta(buffer.toString())
+        val activeProvider = if (settings.provider == AiProvider.GEMINI_FIREBASE && !isFirebaseReady) {
+            AiProvider.POLLINATIONS
+        } else {
+            settings.provider
+        }
+
+        return if (activeProvider == AiProvider.GEMINI_FIREBASE) {
+            runGeminiWithFallback(
+                settings = settings,
+                overrideInstruction = codeInstruction
+            ) { model, usedModel ->
+                Log.d(TAG, "Streaming Gemini code generation with $usedModel")
+                val buffer = StringBuilder()
+                model.generateContentStream(prompt).collect { chunk ->
+                    val delta = chunk.text
+                    if (!delta.isNullOrEmpty()) {
+                        buffer.append(delta)
+                        onDelta(buffer.toString())
+                    }
                 }
+                buffer.toString()
             }
-            buffer.toString()
+        } else {
+            Log.d(TAG, "Streaming Open-Source code via $activeProvider")
+            openSourceClient.streamChatCompletion(
+                provider = activeProvider,
+                settings = settings,
+                systemInstruction = codeInstruction,
+                historyPairs = emptyList(),
+                userPrompt = prompt,
+                attachedImage = null,
+                onDelta = onDelta
+            )
         }
     }
 
     suspend fun generateImage(
         prompt: String,
-        aspectOption: ImageAspectOption
+        aspectOption: ImageAspectOption,
+        engine: ImageEngine
     ): Bitmap {
+        val useGemini = engine == ImageEngine.GEMINI_NANO && isFirebaseReady
+        if (!useGemini) {
+            return openSourceClient.generatePollinationsImage(prompt, aspectOption)
+        }
         val model = buildImageModel(aspectOption.aspectRatio)
         val bitmap = withTimeout(IMAGE_TIMEOUT_MS) {
             val response = model.generateContent(prompt)
@@ -232,14 +281,22 @@ class OfuqAiRepository {
                 ?.content?.parts?.filterIsInstance<ImagePart>()
                 ?.firstOrNull()?.image
         }
-        return bitmap ?: throw IllegalStateException("لم يُرجع النموذج صورة. جرّب وصفاً أكثر وضوحاً أو تحقق من خطة الفوترة (Blaze) لتوليد الصور.")
+        return bitmap ?: throw IllegalStateException(
+            "لم يُرجع Nano Banana صورة. جرّب محرك (مفتوح مجاني - Pollinations) أو تحقق من خطة Blaze."
+        )
     }
 
     suspend fun editImage(
         sourceBitmap: Bitmap,
         editInstruction: String,
-        aspectOption: ImageAspectOption
+        aspectOption: ImageAspectOption,
+        engine: ImageEngine
     ): Bitmap {
+        if (engine != ImageEngine.GEMINI_NANO || !isFirebaseReady) {
+            throw IllegalStateException(
+                "تعديل الصور الموجودة (Image-to-Image) يتطلب محرك Gemini Nano Banana مع إعداد Firebase. يمكنك استخدام وضع (توليد صورة) الآن مجاناً عبر Pollinations."
+            )
+        }
         val model = buildImageModel(aspectOption.aspectRatio)
         val bitmap = withTimeout(IMAGE_TIMEOUT_MS) {
             val response = model.generateContent(
@@ -252,6 +309,8 @@ class OfuqAiRepository {
                 ?.content?.parts?.filterIsInstance<ImagePart>()
                 ?.firstOrNull()?.image
         }
-        return bitmap ?: throw IllegalStateException("لم يُرجع النموذج صورة معدّلة. جرّب وصف التعديل بشكل مختلف أو تحقق من صلاحيات توليد الصور في المشروع.")
+        return bitmap ?: throw IllegalStateException(
+            "لم يُرجع النموذج صورة معدّلة. جرّب وصف التعديل بشكل أوضح أو تحقق من صلاحيات توليد الصور في المشروع."
+        )
     }
 }

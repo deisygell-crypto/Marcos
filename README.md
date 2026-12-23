@@ -1,21 +1,24 @@
-# أفق AI (Ofuq AI)
+# أفق AI (Ofuq AI) — نماذج مفتوحة المصدر + Gemini
 
-تطبيق ذكاء اصطناعي متكامل لنظام Android مبني بـ **Kotlin** و **Jetpack Compose** و **Firebase AI Logic** (دون محاكاة أو بيانات وهمية).
+تطبيق ذكاء اصطناعي متكامل لنظام Android مبني بـ **Kotlin** و **Jetpack Compose** مع دعم حقيقي ومتعدد للمحركات (بث مباشر SSE بدون محاكاة أو بيانات وهمية).
 
-## المميزات الحقيقية
-- **المحادثة الحرة**: دردشة مباشرة بالبث الفوري عبر `gemini-4-hydrogen` مع تحويل تلقائي إلى `gemini-3.5-flash-lite` عند الضغط، وإرفاق وتحليل الصور.
-- **استوديو البرمجة**: توليد، إصلاح، تطوير وشرح الأكواد بعدة لغات مع **معاينة حية** لتطبيقات HTML/CSS/JS وحفظ الأكواد محلياً.
-- **استوديو الصور**: توليد وتعديل الصور عبر `gemini-nano-banana-2.1` مع حفظ في المعرض ومشاركة فورية (يتطلب خطة Blaze في Firebase لتوليد الصور).
-- **التخصيص**: تعديل شخصية الذكاء (System Instructions)، سرعة وعمق التفكير، مستوى الإبداع، والمظهر (داكن/فاتح/تلقائي).
+## المحركات والنماذج الحقيقية المدعومة
+- **Open Free (`Pollinations`)** — **يعمل فوراً بدون مفتاح API وبدون Firebase!** للنصوص والكود وتوليد الصور (`image.pollinations.ai`).
+- **OpenRouter** — دعم كامل لنماذج مفتوحة المصدر (`openrouter/free`, `gemma-4-31b-it:free`, `nemotron-3-ultra-550b-a55b:free` أو أي معرّف مخصص).
+- **Groq LPU** — سرعة استجابة فائقة لنماذج (`llama-3.3-70b-versatile`, `llama-3.1-8b-instant`, `qwen/qwen3-32b`, `openai/gpt-oss-120b`).
+- **Ollama / Custom** — اتصل بخادمك المحلي أو أي خادم OpenAI-compatible (Ollama, LM Studio, vLLM).
+- **Firebase Gemini** — يعمل تلقائياً عند توفر `app/google-services.json` (`gemini-4-hydrogen`, `gemini-3.5-flash-lite`, `gemini-nano-banana-2.1`).
 
-## تحميل ملف APK من GitHub
-بعد مزامنة المشروع مع GitHub وانتهاء سير العمل **Build Android APK** بنجاح:
-- **الطريقة الأسهل (مباشرة)**: افتح قسم **Releases** في الصفحة الرئيسية للمستودع وحمّل ملف **`OfuqAI-debug.apk`** مباشرةً.
-- **طريقة بديلة**: افتح تبويب **Actions** ← آخر تشغيل ناجح ← قسم **Artifacts** ← اضغط **`OfuqAI-debug-apk`**.
+## الأقسام
+- **المحادثة**: بث فوري + إرفاق وتحليل الصور + سجل محلي قابل للبحث + تنسيق Markdown وأكواد monospace مع نسخ ومشاركة.
+- **استوديو البرمجة**: توليد/إصلاح/تطوير/شرح الأكواد مع **معاينة حية آمنة** لتطبيقات HTML/CSS/JS ومكتبة محفوظة.
+- **استوديو الصور**: توليد صور حقيقي مجاناً عبر **Pollinations**، أو توليد وتعديل الصور عبر **Gemini Nano Banana 2.1**.
+- **التخصيص**: تبديل المزوّد والنموذج والمفتاح (يُحفظ محلياً فقط)، الشخصية، الإبداع، والمظهر (داكن/فاتح/تلقائي).
 
-## ما تم إصلاحه في البناء عبر GitHub Actions
-- استعادة `debug.keystore` تلقائياً من `debug.keystore.base64` (لأن `debug.keystore` مستبعد في `.gitignore`).
-- تثبيت حزمة **`platforms;android-37.0`** مع ربط رمزي (`symlink`) لـ `android-37` لتجنب خطأ `Failed to find target android-37` على خوادم GitHub.
-- استخدام إصدار **Gradle Wrapper (`9.3.1`)** المثبّت في المشروع بدلاً من `9.9.4` مع `--no-configuration-cache` لاستقرار البناء.
-- ترقية جميع إجراءات GitHub إلى أحدث إصدارات متوافقة مع Node.js 24 (`checkout@v7`، `setup-java@v6`، `setup-gradle@v6`، `upload-artifact@v7`).
-- نشر ملف **`OfuqAI-debug.apk`** تلقائياً في **Releases** بالإضافة إلى **Artifacts**.
+## بناء وتحميل APK من مستودع GitHub جديد
+1. ادفع المشروع عبر زر **GitHub** إلى مستودعك (جديد أو حالي).
+2. يعمل سير العمل **Build Android APK** تلقائياً:
+   - يستعيد `debug.keystore` من `debug.keystore.base64` (أو ينشئه تلقائياً).
+   - يبني التطبيق بسلاسة حتى لو لم يوجد `app/google-services.json` (يبدأ تلقائياً بالمحركات المفتوحة!).
+   - ينشر **`OfuqAI-debug.apk`** مباشرةً في قسم **Releases** وأيضاً داخل **Actions ← Artifacts**.
+3. لتحميل التطبيق: افتح **Releases** في المستودع واضغط **`OfuqAI-debug.apk`**.

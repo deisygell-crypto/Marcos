@@ -100,7 +100,7 @@ class MainActivity : ComponentActivity() {
                     modelClass.isAssignableFrom(CodeStudioViewModel::class.java) ->
                         CodeStudioViewModel(aiRepo, localRepo, settingsRepo) as T
                     modelClass.isAssignableFrom(ImageStudioViewModel::class.java) ->
-                        ImageStudioViewModel(application, aiRepo, localRepo) as T
+                        ImageStudioViewModel(application, aiRepo, localRepo, settingsRepo) as T
                     modelClass.isAssignableFrom(SettingsViewModel::class.java) ->
                         SettingsViewModel(application, settingsRepo, localRepo) as T
                     else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

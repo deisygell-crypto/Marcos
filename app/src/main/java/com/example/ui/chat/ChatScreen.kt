@@ -143,6 +143,7 @@ fun ChatScreen(
     val inputText by viewModel.inputText.collectAsStateWithLifecycle()
     val searchQuery by viewModel.historySearchQuery.collectAsStateWithLifecycle()
     val activeConversationId by viewModel.activeConversationId.collectAsStateWithLifecycle()
+    val activeSettings by viewModel.activeSettings.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val copiedMessage = stringResource(R.string.chat_copied)
@@ -200,9 +201,11 @@ fun ChatScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Gemini Live • مباشر",
+                            text = "${activeSettings.provider.shortBadge} • ${activeSettings.modelIdFor(activeSettings.provider).substringAfterLast('/')}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.secondary
+                            color = MaterialTheme.colorScheme.secondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }

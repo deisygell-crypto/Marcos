@@ -79,8 +79,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.core.MediaHelper
+import com.example.core.isFirebaseReady
 import com.example.data.ai.ImageAspectOption
 import com.example.data.local.GeneratedImageEntity
+import com.example.data.settings.ImageEngine
 
 @Composable
 fun ImageStudioScreen(
@@ -95,6 +97,7 @@ fun ImageStudioScreen(
     val sourceBitmap by viewModel.sourceBitmap.collectAsStateWithLifecycle()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val savedImages by viewModel.savedImages.collectAsStateWithLifecycle()
+    val imageEngine by viewModel.imageEngine.collectAsStateWithLifecycle()
 
     val savedGalleryMsg = stringResource(R.string.image_saved_gallery)
     val saveFailedMsg = stringResource(R.string.image_save_failed)
@@ -142,7 +145,11 @@ fun ImageStudioScreen(
                         style = MaterialTheme.typography.titleLarge
                     )
                     Text(
-                        text = "Nano Banana 2.1 • توليد وتعديل حقيقي",
+                        text = if (imageEngine == ImageEngine.POLLINATIONS) {
+                            "Pollinations • توليد مجاني بدون مفتاح"
+                        } else {
+                            "Nano Banana 2.1 • توليد وتعديل حقيقي"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.secondary
                     )
@@ -159,6 +166,32 @@ fun ImageStudioScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // Engine switcher chips
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ImageEngine.entries.forEach { engine ->
+                    val available = engine == ImageEngine.POLLINATIONS || isFirebaseReady
+                    FilterChip(
+                        selected = imageEngine == engine,
+                        enabled = available,
+                        onClick = { viewModel.selectImageEngine(engine) },
+                        label = {
+                            Text(
+                                if (!available) "${engine.labelAr} (يتطلب Firebase)" else engine.labelAr
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    )
+                }
+            }
+
             // Mode Switcher
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 ImageStudioMode.entries.forEachIndexed { index, entry ->

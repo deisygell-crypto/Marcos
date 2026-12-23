@@ -1,6 +1,6 @@
 {
   "name": "أفق AI",
-  "description": "مساعد ذكاء اصطناعي مرن للمحادثات الحرة، الكتابة الإبداعية، البرمجة، التحليل، وفهم الصور مع تخصيص كامل للشخصية والأسلوب.",
+  "description": "مساعد ذكاء اصطناعي متكامل يدعم النماذج مفتوحة المصدر (Pollinations, OpenRouter, Groq, Ollama) وGemini مع استوديو برمجة ومعاينة حية واستوديو صور.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

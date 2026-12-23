@@ -44,7 +44,7 @@ jobs:
           fi
           ls -lh debug.keystore
 
-      - name: Verify or restore google-services.json
+      - name: Optional Firebase google-services.json check
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
@@ -53,11 +53,9 @@ jobs:
             echo "Restored app/google-services.json from GitHub secret."
           fi
           if [ -f app/google-services.json ]; then
-            echo "Found app/google-services.json"
-            ls -lh app/google-services.json
+            echo "Firebase Gemini engine ENABLED (app/google-services.json found)."
           else
-            echo "::error::app/google-services.json is missing! Push app/google-services.json or add the GOOGLE_SERVICES_JSON GitHub secret, otherwise FirebaseApp will fail at runtime."
-            exit 1
+            echo "::notice::app/google-services.json not found — APK will build cleanly and default to Open-Source engines (Pollinations Free / OpenRouter / Groq / Ollama)!"
           fi
 
       - name: Ensure Android SDK platform 37 is available
@@ -110,6 +108,6 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk OfuqAI-debug.apk
           gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
           gh release create "$TAG" OfuqAI-debug.apk \
-            --title "أفق AI - آخر نسخة APK جاهزة" \
-            --notes "نسخة Debug APK مبنية تلقائياً من آخر تحديث للمشروع." \
+            --title "أفق AI - نسخة كاملة بنماذج مفتوحة المصدر" \
+            --notes "APK جاهز للتحميل يعمل فوراً بالنماذج مفتوحة المصدر (Pollinations / OpenRouter / Groq / Ollama) وكذلك Firebase Gemini عند توفر google-services.json." \
             --latest

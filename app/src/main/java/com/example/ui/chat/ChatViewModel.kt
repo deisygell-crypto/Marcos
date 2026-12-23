@@ -13,7 +13,6 @@ import com.example.data.local.MessageEntity
 import com.example.data.local.OfuqLocalRepository
 import com.example.data.settings.UserSettings
 import com.example.data.settings.UserSettingsRepository
-import com.google.firebase.ai.type.content
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
@@ -45,6 +44,9 @@ class ChatViewModel(
 
     private val _activeConversationId = MutableStateFlow<Long?>(null)
     val activeConversationId: StateFlow<Long?> = _activeConversationId.asStateFlow()
+
+    val activeSettings: StateFlow<UserSettings> = settingsRepo.settings
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserSettings())
 
     private val _historySearchQuery = MutableStateFlow("")
     val historySearchQuery: StateFlow<String> = _historySearchQuery.asStateFlow()
@@ -152,9 +154,9 @@ class ChatViewModel(
             val priorMessages = localRepo.getMessagesOnce(convId)
                 .filter { !it.isError && it.text.isNotBlank() }
                 .takeLast(16)
-            val historyContents = priorMessages.map { msg ->
-                val role = if (msg.role == "user") "user" else "model"
-                content(role) { text(msg.text) }
+            val historyPairs = priorMessages.map { msg ->
+                val role = if (msg.role == "user") "user" else "assistant"
+                role to msg.text
             }
 
             // Persist attached image locally if present
@@ -173,7 +175,7 @@ class ChatViewModel(
             try {
                 val fullReply = aiRepo.streamChatTurn(
                     settings = settings,
-                    history = historyContents,
+                    historyPairs = historyPairs,
                     userPrompt = finalPrompt,
                     attachedImage = bitmapToSend,
                     onDelta = { partial ->

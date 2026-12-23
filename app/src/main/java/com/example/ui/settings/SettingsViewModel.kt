@@ -5,6 +5,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.MediaHelper
 import com.example.data.local.OfuqLocalRepository
+import com.example.data.settings.AiProvider
+import com.example.data.settings.ImageEngine
 import com.example.data.settings.ModelDepth
 import com.example.data.settings.PersonaPreset
 import com.example.data.settings.UserSettings
@@ -23,6 +25,26 @@ class SettingsViewModel(
 
     val settings: StateFlow<UserSettings> = settingsRepo.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserSettings())
+
+    fun selectProvider(provider: AiProvider) {
+        viewModelScope.launch { settingsRepo.updateProvider(provider) }
+    }
+
+    fun selectImageEngine(engine: ImageEngine) {
+        viewModelScope.launch { settingsRepo.updateImageEngine(engine) }
+    }
+
+    fun updateApiKey(provider: AiProvider, key: String) {
+        viewModelScope.launch { settingsRepo.updateApiKey(provider, key) }
+    }
+
+    fun updateModelId(provider: AiProvider, modelId: String) {
+        viewModelScope.launch { settingsRepo.updateModelId(provider, modelId) }
+    }
+
+    fun updateCustomBaseUrl(url: String) {
+        viewModelScope.launch { settingsRepo.updateCustomBaseUrl(url) }
+    }
 
     fun selectPreset(preset: PersonaPreset) {
         viewModelScope.launch {

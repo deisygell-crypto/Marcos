@@ -7,10 +7,13 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.MediaHelper
+import com.example.core.isFirebaseReady
 import com.example.data.ai.ImageAspectOption
 import com.example.data.ai.OfuqAiRepository
 import com.example.data.local.GeneratedImageEntity
 import com.example.data.local.OfuqLocalRepository
+import com.example.data.settings.ImageEngine
+import com.example.data.settings.UserSettingsRepository
 import com.google.firebase.ai.type.QuotaExceededException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -18,6 +21,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -49,7 +54,8 @@ sealed interface ImageGenUiState {
 class ImageStudioViewModel(
     application: Application,
     private val aiRepo: OfuqAiRepository,
-    private val localRepo: OfuqLocalRepository
+    private val localRepo: OfuqLocalRepository,
+    private val settingsRepo: UserSettingsRepository
 ) : AndroidViewModel(application) {
 
     private val _mode = MutableStateFlow(ImageStudioMode.GENERATE)
@@ -70,12 +76,26 @@ class ImageStudioViewModel(
     private val _uiState = MutableStateFlow<ImageGenUiState>(ImageGenUiState.Idle)
     val uiState: StateFlow<ImageGenUiState> = _uiState.asStateFlow()
 
+    val imageEngine: StateFlow<ImageEngine> = settingsRepo.settings
+        .map { it.imageEngine }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000),
+            if (isFirebaseReady) ImageEngine.GEMINI_NANO else ImageEngine.POLLINATIONS
+        )
+
     val savedImages: StateFlow<List<GeneratedImageEntity>> = localRepo.generatedImages
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun selectMode(mode: ImageStudioMode) {
         _mode.value = mode
         if (_uiState.value is ImageGenUiState.Error) _uiState.value = ImageGenUiState.Idle
+    }
+
+    fun selectImageEngine(engine: ImageEngine) {
+        viewModelScope.launch {
+            settingsRepo.updateImageEngine(engine)
+        }
     }
 
     fun updatePrompt(value: String) {
@@ -152,13 +172,13 @@ class ImageStudioViewModel(
         viewModelScope.launch {
             _uiState.value = ImageGenUiState.Loading
             try {
+                val activeEngine = settingsRepo.settings.first().imageEngine
                 val resultBitmap = if (isEdit && source != null) {
-                    aiRepo.editImage(source, finalPrompt, aspect)
+                    aiRepo.editImage(source, finalPrompt, aspect, activeEngine)
                 } else {
-                    aiRepo.generateImage(finalPrompt, aspect)
+                    aiRepo.generateImage(finalPrompt, aspect, activeEngine)
                 }
 
-                // Persist locally in internal storage & Room
                 val path = MediaHelper.saveBitmapInternally(getApplication(), resultBitmap, "ofuq_gen")
                 localRepo.saveGeneratedImage(
                     prompt = finalPrompt,
@@ -174,7 +194,7 @@ class ImageStudioViewModel(
             } catch (e: QuotaExceededException) {
                 Log.e(TAG, "Image quota exceeded", e)
                 _uiState.value = ImageGenUiState.Error(
-                    "تم تجاوز حصة توليد الصور. يتطلب gemini-nano-banana-2.1 تفعيل خطة Blaze في Firebase."
+                    "تم تجاوز حصة Nano Banana. بدّل المحرك إلى (مفتوح مجاني - Pollinations) أعلاه لتوليد صور مجاناً."
                 )
             } catch (e: CancellationException) {
                 throw e
