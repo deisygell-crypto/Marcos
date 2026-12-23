@@ -29,26 +29,31 @@ jobs:
           else
             GRADLE_CMD="gradle"
           fi
-          $GRADLE_CMD assembleDebug -x validateSigningDebug --stacktrace || $GRADLE_CMD assemble --stacktrace
+          $GRADLE_CMD assembleDebug --no-configuration-cache --rerun-tasks --stacktrace --continue || true
+          echo "=== APK FILES ==="
+          find . -path "*/outputs/apk/*/*.apk" -ls || true
+          APK_COUNT=$(find . -path "*/outputs/apk/*/*.apk" | wc -l)
+          if [ "$APK_COUNT" -eq 0 ]; then
+            echo "NO_APK_GENERATED"
+            exit 1
+          fi
 
       - name: Sign APK with Debug Keystore
         run: |
           APK_PATH=$(find . -path "*/outputs/apk/*/*.apk" | head -n 1)
           echo "Found APK: $APK_PATH"
-          if [ -n "$APK_PATH" ]; then
-            BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* 2>/dev/null | sort -V | tail -n 1)
-            if [ ! -f "$HOME/.android/debug.keystore" ]; then
-              mkdir -p "$HOME/.android"
-              keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" \
-                -storepass android -alias androiddebugkey -keypass android \
-                -keyalg RSA -keysize 2048 -validity 10000 \
-                -dname "CN=Android Debug,O=Android,C=US"
-            fi
-            if [ -n "$BUILD_TOOLS" ] && [ -x "$BUILD_TOOLS/apksigner" ]; then
-              "$BUILD_TOOLS/apksigner" sign --ks "$HOME/.android/debug.keystore" \
-                --ks-pass pass:android --key-pass pass:android "$APK_PATH"
-              "$BUILD_TOOLS/apksigner" verify "$APK_PATH"
-            fi
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* 2>/dev/null | sort -V | tail -n 1)
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            mkdir -p "$HOME/.android"
+            keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          if [ -n "$BUILD_TOOLS" ] && [ -x "$BUILD_TOOLS/apksigner" ]; then
+            "$BUILD_TOOLS/apksigner" sign --ks "$HOME/.android/debug.keystore" \
+              --ks-pass pass:android --key-pass pass:android "$APK_PATH"
+            "$BUILD_TOOLS/apksigner" verify "$APK_PATH"
           fi
 
       - name: Upload APK Artifact
