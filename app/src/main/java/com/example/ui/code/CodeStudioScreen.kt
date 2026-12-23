@@ -97,6 +97,8 @@ fun CodeStudioScreen(
     val savedSnippets by viewModel.savedSnippets.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
+    val copiedMessage = stringResource(R.string.chat_copied)
+    val savedMessage = stringResource(R.string.code_saved_toast)
     var showLibrarySheet by remember { mutableStateOf(false) }
 
     Column(
@@ -404,7 +406,7 @@ fun CodeStudioScreen(
                         OutlinedButton(
                             onClick = {
                                 MediaHelper.copyToClipboard(context, state.output)
-                                onShowMessage(context.getString(R.string.chat_copied))
+                                onShowMessage(copiedMessage)
                             },
                             shape = RoundedCornerShape(12.dp)
                         ) {
@@ -415,7 +417,7 @@ fun CodeStudioScreen(
                         OutlinedButton(
                             onClick = {
                                 viewModel.saveCurrentOutput {
-                                    onShowMessage(context.getString(R.string.code_saved_toast))
+                                    onShowMessage(savedMessage)
                                 }
                             },
                             shape = RoundedCornerShape(12.dp)

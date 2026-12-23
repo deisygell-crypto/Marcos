@@ -71,7 +71,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -97,7 +96,8 @@ fun ImageStudioScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val savedImages by viewModel.savedImages.collectAsStateWithLifecycle()
 
-    val context = LocalContext.current
+    val savedGalleryMsg = stringResource(R.string.image_saved_gallery)
+    val saveFailedMsg = stringResource(R.string.image_save_failed)
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -433,10 +433,7 @@ fun ImageStudioScreen(
                                 Button(
                                     onClick = {
                                         viewModel.saveToGallery(state.bitmap, state.prompt) { ok ->
-                                            onShowMessage(
-                                                if (ok) context.getString(R.string.image_saved_gallery)
-                                                else context.getString(R.string.image_save_failed)
-                                            )
+                                            onShowMessage(if (ok) savedGalleryMsg else saveFailedMsg)
                                         }
                                     },
                                     shape = RoundedCornerShape(12.dp)

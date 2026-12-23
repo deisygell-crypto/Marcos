@@ -145,6 +145,7 @@ fun ChatScreen(
     val activeConversationId by viewModel.activeConversationId.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
+    val copiedMessage = stringResource(R.string.chat_copied)
     val listState = rememberLazyListState()
     var showHistorySheet by remember { mutableStateOf(false) }
 
@@ -258,7 +259,7 @@ fun ChatScreen(
                             message = msg,
                             onCopy = {
                                 MediaHelper.copyToClipboard(context, msg.text)
-                                onShowMessage(context.getString(R.string.chat_copied))
+                                onShowMessage(copiedMessage)
                             },
                             onShare = { MediaHelper.shareText(context, msg.text) },
                             onRetry = {
@@ -758,20 +759,24 @@ private fun ChatComposerBar(
                                 .clip(RoundedCornerShape(12.dp)),
                             contentScale = ContentScale.Crop
                         )
-                        Surface(
+                        IconButton(
+                            onClick = onRemoveAttachment,
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                .size(24.dp)
-                                .clickable { onRemoveAttachment() },
-                            shape = CircleShape,
-                            color = Color(0xCC0B0E14)
+                                .testTag("chat_remove_attachment_button")
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Close,
-                                contentDescription = stringResource(R.string.chat_remove_image),
-                                tint = Color.White,
-                                modifier = Modifier.padding(4.dp)
-                            )
+                            Surface(
+                                modifier = Modifier.size(24.dp),
+                                shape = CircleShape,
+                                color = Color(0xCC0B0E14)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = stringResource(R.string.chat_remove_image),
+                                    tint = Color.White,
+                                    modifier = Modifier.padding(4.dp)
+                                )
+                            }
                         }
                     }
                 }

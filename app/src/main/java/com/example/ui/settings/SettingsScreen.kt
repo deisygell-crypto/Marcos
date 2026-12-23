@@ -52,7 +52,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -71,7 +70,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val context = LocalContext.current
+    val clearedMessage = stringResource(R.string.settings_cleared_toast)
 
     var draftInstruction by remember { mutableStateOf(settings.systemInstruction) }
     var showClearDialog by remember { mutableStateOf(false) }
@@ -322,7 +321,7 @@ fun SettingsScreen(
                     onClick = {
                         showClearDialog = false
                         viewModel.clearAllLocalData {
-                            onShowMessage(context.getString(R.string.settings_cleared_toast))
+                            onShowMessage(clearedMessage)
                         }
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
