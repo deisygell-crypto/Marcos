@@ -45,6 +45,58 @@ object CareerSerializer {
         root.put("autoSkipGoalReplay", state.autoSkipGoalReplay)
         root.put("autoSkipVarReplay", state.autoSkipVarReplay)
         root.put("activeSaveSlot", state.activeSaveSlot)
+        root.put("daysUntilNextMatch", state.daysUntilNextMatch)
+        state.clubPresident?.let { pres ->
+            root.put(
+                "clubPresident",
+                JSONObject()
+                    .put("nameAr", pres.nameAr)
+                    .put("titleAr", pres.titleAr)
+                    .put("personality", pres.personality.name)
+                    .put("patiencePct", pres.patiencePct)
+                    .put("approvalPct", pres.approvalPct)
+                    .put("objectiveAr", pres.objectiveAr)
+                    .put("directiveAr", pres.directiveAr)
+                    .put("pressureLevelAr", pres.pressureLevelAr)
+            )
+        }
+        state.squadUnion?.let { u ->
+            val uObj = JSONObject()
+                .put("powerPct", u.powerPct)
+                .put("unityPct", u.unityPct)
+                .put("satisfactionPct", u.satisfactionPct)
+                .put("captainName", u.captainName)
+                .put("strikeRiskPct", u.strikeRiskPct)
+                .put("resolvedCount", u.resolvedCount)
+                .put("lastOutcomeAr", u.lastOutcomeAr)
+            u.activeDemand?.let { d ->
+                uObj.put(
+                    "activeDemand",
+                    JSONObject()
+                        .put("id", d.id)
+                        .put("titleAr", d.titleAr)
+                        .put("bodyAr", d.bodyAr)
+                        .put("category", d.category.name)
+                        .put("affectedPlayerName", d.affectedPlayerName)
+                        .put("acceptLabelAr", d.acceptLabelAr)
+                        .put("rejectLabelAr", d.rejectLabelAr)
+                        .put("costM", d.costM.toDouble())
+                        .put("createdDay", d.createdDay)
+                )
+            }
+            root.put("squadUnion", uObj)
+        }
+        val savedTacArr = JSONArray()
+        state.savedTactics.forEach { st ->
+            savedTacArr.put(
+                JSONObject()
+                    .put("id", st.id)
+                    .put("nameAr", st.nameAr)
+                    .put("ideaNotesAr", st.ideaNotesAr)
+                    .put("tactics", encodeTactics(st.tactics))
+            )
+        }
+        root.put("savedTactics", savedTacArr)
         root.put(
             "managerStats",
             JSONObject()
@@ -238,10 +290,11 @@ object CareerSerializer {
         .put("stallingDemandWageK", p.stallingDemandWageK)
         .put("preContractClubId", p.preContractClubId ?: "")
         .put("tacticalRole", p.tacticalRole.name)
+        .put("instruction", p.instruction.name)
 
-    private fun encodeClub(c: Club): JSONObject {
+    private fun encodeTactics(t: TacticsConfig): JSONObject {
         val customObj = JSONObject()
-        c.tactics.customSlots.forEach { (idx, slot) ->
+        t.customSlots.forEach { (idx, slot) ->
             customObj.put(
                 idx.toString(),
                 JSONObject()
@@ -252,7 +305,7 @@ object CareerSerializer {
             )
         }
         val arrowArr = JSONArray()
-        c.tactics.runArrows.forEach { a ->
+        t.runArrows.forEach { a ->
             arrowArr.put(
                 JSONObject()
                     .put("id", a.id)
@@ -263,20 +316,28 @@ object CareerSerializer {
                     .put("kind", a.kind.name)
             )
         }
-        val tactics = JSONObject()
-            .put("formation", c.tactics.formation.id)
-            .put("mentality", c.tactics.mentality.name)
-            .put("buildUp", c.tactics.buildUp.name)
-            .put("pressing", c.tactics.pressing.name)
-            .put("tempo", c.tactics.tempo.name)
-            .put("width", c.tactics.width.name)
-            .put("attackFocus", c.tactics.attackFocus.name)
-            .put("lineHeight", c.tactics.lineHeight.name)
-            .put("tackling", c.tactics.tackling.name)
-            .put("attackApproach", c.tactics.attackApproach.name)
-            .put("presetNameAr", c.tactics.presetNameAr ?: "")
+        return JSONObject()
+            .put("formation", t.formation.id)
+            .put("mentality", t.mentality.name)
+            .put("buildUp", t.buildUp.name)
+            .put("pressing", t.pressing.name)
+            .put("tempo", t.tempo.name)
+            .put("width", t.width.name)
+            .put("attackFocus", t.attackFocus.name)
+            .put("lineHeight", t.lineHeight.name)
+            .put("tackling", t.tackling.name)
+            .put("attackApproach", t.attackApproach.name)
+            .put("presetNameAr", t.presetNameAr ?: "")
+            .put("ideaNotesAr", t.ideaNotesAr)
+            .put("offsideTrap", t.offsideTrap)
+            .put("counterAttack", t.counterAttack)
+            .put("playOutFromBack", t.playOutFromBack)
             .put("customSlots", customObj)
             .put("runArrows", arrowArr)
+    }
+
+    private fun encodeClub(c: Club): JSONObject {
+        val tactics = encodeTactics(c.tactics)
 
         val squadArr = JSONArray()
         c.squad.forEach { squadArr.put(encodePlayer(it)) }
@@ -468,6 +529,62 @@ object CareerSerializer {
             )
         }
 
+        val presObj = root.optJSONObject("clubPresident")
+        val clubPresident = presObj?.let { po ->
+            com.example.sm27.model.ClubPresident(
+                nameAr = po.optString("nameAr", "رئيس النادي"),
+                titleAr = po.optString("titleAr", "رئيس النادي"),
+                personality = runCatching { com.example.sm27.model.PresidentPersonality.valueOf(po.optString("personality", "AMBITION")) }
+                    .getOrDefault(com.example.sm27.model.PresidentPersonality.AMBITION),
+                patiencePct = po.optInt("patiencePct", 74),
+                approvalPct = po.optInt("approvalPct", 78),
+                objectiveAr = po.optString("objectiveAr", "إنهاء الموسم في المراكز المتقدمة"),
+                directiveAr = po.optString("directiveAr", ""),
+                pressureLevelAr = po.optString("pressureLevelAr", "متوسط")
+            )
+        }
+
+        val uObj = root.optJSONObject("squadUnion")
+        val squadUnion = uObj?.let { uo ->
+            val dObj = uo.optJSONObject("activeDemand")
+            val demand = dObj?.let { doj ->
+                com.example.sm27.model.UnionDemand(
+                    id = doj.optString("id", "dem_1"),
+                    titleAr = doj.optString("titleAr", ""),
+                    bodyAr = doj.optString("bodyAr", ""),
+                    category = runCatching { com.example.sm27.model.UnionDemandCategory.valueOf(doj.optString("category", "MORALE")) }
+                        .getOrDefault(com.example.sm27.model.UnionDemandCategory.MORALE),
+                    affectedPlayerName = doj.optString("affectedPlayerName", ""),
+                    acceptLabelAr = doj.optString("acceptLabelAr", "الموافقة"),
+                    rejectLabelAr = doj.optString("rejectLabelAr", "الرفض"),
+                    costM = doj.optDouble("costM", 0.0).toFloat(),
+                    createdDay = doj.optInt("createdDay", 1)
+                )
+            }
+            com.example.sm27.model.SquadUnionState(
+                powerPct = uo.optInt("powerPct", 64),
+                unityPct = uo.optInt("unityPct", 76),
+                satisfactionPct = uo.optInt("satisfactionPct", 74),
+                captainName = uo.optString("captainName", ""),
+                strikeRiskPct = uo.optInt("strikeRiskPct", 12),
+                activeDemand = demand,
+                resolvedCount = uo.optInt("resolvedCount", 0),
+                lastOutcomeAr = uo.optString("lastOutcomeAr", "")
+            )
+        }
+
+        val savedTacArr = root.optJSONArray("savedTactics") ?: JSONArray()
+        val savedTactics = (0 until savedTacArr.length()).mapNotNull { i ->
+            val sto = savedTacArr.optJSONObject(i) ?: return@mapNotNull null
+            val tObj = sto.optJSONObject("tactics") ?: return@mapNotNull null
+            com.example.sm27.model.SavedTactic(
+                id = sto.optString("id", "tac_$i"),
+                nameAr = sto.optString("nameAr", "تكتيك مخصص"),
+                ideaNotesAr = sto.optString("ideaNotesAr", ""),
+                tactics = decodeTactics(tObj)
+            )
+        }
+
         CareerState(
             managerName = root.getString("managerName"),
             userClubId = root.getString("userClubId"),
@@ -495,7 +612,11 @@ object CareerSerializer {
             autoSkipGoalReplay = root.optBoolean("autoSkipGoalReplay", false),
             autoSkipVarReplay = root.optBoolean("autoSkipVarReplay", false),
             activeSaveSlot = root.optInt("activeSaveSlot", 1),
-            dataVersion = 4
+            savedTactics = savedTactics,
+            clubPresident = clubPresident,
+            squadUnion = squadUnion,
+            daysUntilNextMatch = root.optInt("daysUntilNextMatch", 3),
+            dataVersion = 5
         )
     }.getOrNull()
 
@@ -536,11 +657,11 @@ object CareerSerializer {
         contractMood = p.optInt("contractMood", 0),
         stallingDemandWageK = p.optInt("stallingDemandWageK", 0),
         preContractClubId = p.optString("preContractClubId", "").ifBlank { null },
-        tacticalRole = runCatching { com.example.sm27.model.PlayerRole.valueOf(p.optString("tacticalRole", "DEFAULT")) }.getOrDefault(com.example.sm27.model.PlayerRole.DEFAULT)
+        tacticalRole = runCatching { com.example.sm27.model.PlayerRole.valueOf(p.optString("tacticalRole", "DEFAULT")) }.getOrDefault(com.example.sm27.model.PlayerRole.DEFAULT),
+        instruction = runCatching { com.example.sm27.model.PlayerInstruction.valueOf(p.optString("instruction", "BALANCED")) }.getOrDefault(com.example.sm27.model.PlayerInstruction.BALANCED)
     )
 
-    private fun decodeClub(o: JSONObject): Club {
-        val tObj = o.getJSONObject("tactics")
+    private fun decodeTactics(tObj: JSONObject): TacticsConfig {
         val customSlots = mutableMapOf<Int, PitchSlot>()
         val cObj = tObj.optJSONObject("customSlots")
         cObj?.keys()?.forEach { key ->
@@ -567,7 +688,7 @@ object CareerSerializer {
             )
         }
 
-        val tactics = TacticsConfig(
+        return TacticsConfig(
             formation = FormationType.fromId(tObj.optString("formation", "4-3-3")),
             mentality = runCatching { Mentality.valueOf(tObj.getString("mentality")) }.getOrDefault(Mentality.BALANCED),
             buildUp = runCatching { BuildUpStyle.valueOf(tObj.getString("buildUp")) }.getOrDefault(BuildUpStyle.MIXED),
@@ -582,9 +703,17 @@ object CareerSerializer {
             attackApproach = runCatching { com.example.sm27.model.AttackApproach.valueOf(tObj.optString("attackApproach", "WORK_INTO_BOX")) }
                 .getOrDefault(com.example.sm27.model.AttackApproach.WORK_INTO_BOX),
             presetNameAr = tObj.optString("presetNameAr", "").ifBlank { null },
+            ideaNotesAr = tObj.optString("ideaNotesAr", ""),
+            offsideTrap = tObj.optBoolean("offsideTrap", false),
+            counterAttack = tObj.optBoolean("counterAttack", false),
+            playOutFromBack = tObj.optBoolean("playOutFromBack", true),
             customSlots = customSlots,
             runArrows = runArrows
         )
+    }
+
+    private fun decodeClub(o: JSONObject): Club {
+        val tactics = decodeTactics(o.getJSONObject("tactics"))
 
         val hObj = o.optJSONObject("honors")
         val honors = if (hObj != null) {

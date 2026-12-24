@@ -27,14 +27,20 @@ import com.example.sm27.model.NewsCategory
 import com.example.sm27.model.NewsItem
 import com.example.sm27.model.OfferType
 import com.example.sm27.model.Player
+import com.example.sm27.model.PlayerInstruction
 import com.example.sm27.model.PlayerRole
+import com.example.sm27.model.PresidencyCatalog
 import com.example.sm27.model.RunArrow
+import com.example.sm27.model.SavedTactic
 import com.example.sm27.model.SaveSlotMeta
 import com.example.sm27.model.SquadTier
 import com.example.sm27.model.TacticsConfig
+import com.example.sm27.model.TeamTalkOption
 import com.example.sm27.model.TouchlineShout
 import com.example.sm27.model.TrainingFocus
 import com.example.sm27.model.TrophyRecord
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,6 +49,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
@@ -62,7 +69,7 @@ class Sm27ViewModel(
     private val _matchSpeed = MutableStateFlow(2)
     val matchSpeed: StateFlow<Int> = _matchSpeed.asStateFlow()
 
-    private val _availableClubs = MutableStateFlow(SeedData.initialClubs())
+    private val _availableClubs = MutableStateFlow<List<Club>>(emptyList())
     val availableClubs: StateFlow<List<Club>> = _availableClubs.asStateFlow()
 
     val saveSlots: StateFlow<List<SaveSlotMeta>> = careerRepo.slotSummaries.stateIn(
@@ -72,40 +79,89 @@ class Sm27ViewModel(
     )
 
     private var matchLoopJob: Job? = null
+    private var pendingSaveJob: Job? = null
     private var virtualMatchClubs: Pair<Club, Club>? = null // For National Team matches
 
+    private val safeHandler = CoroutineExceptionHandler { _, _ ->
+        _isLoading.value = false
+    }
+
+    fun activeUserClubForLiveMatch(fallback: Club): Club {
+        val vPair = virtualMatchClubs
+        val cur = _liveMatch.value ?: return fallback
+        if (vPair != null) {
+            return if (cur.homeClubId == vPair.first.id) vPair.first else vPair.second
+        }
+        return fallback
+    }
+
     init {
-        viewModelScope.launch {
-            _career.value = careerRepo.loadCareer()
-            _career.value?.let { _matchSpeed.value = it.matchSpeedMultiplier }
+        viewModelScope.launch(safeHandler) {
+            val loaded = runCatching { careerRepo.loadCareer() }.getOrNull()
+            if (loaded != null) {
+                _career.value = loaded
+                _matchSpeed.value = loaded.matchSpeedMultiplier
+            } else {
+                val seeded = withContext(Dispatchers.Default) {
+                    runCatching { SeedData.initialClubs() }.getOrDefault(emptyList())
+                }
+                _availableClubs.value = seeded
+            }
             _isLoading.value = false
         }
     }
 
     fun startNewCareer(managerName: String, clubId: String) {
-        viewModelScope.launch {
-            val fresh = SeedData.createNewCareer(managerName, clubId)
+        viewModelScope.launch(safeHandler) {
+            _isLoading.value = true
+            val fresh = withContext(Dispatchers.Default) {
+                SeedData.createNewCareer(managerName, clubId)
+            }
             _career.value = fresh
-            careerRepo.saveCareer(fresh)
+            _isLoading.value = false
+            schedulePersist(fresh, immediate = true)
         }
     }
 
     fun resetCareer() {
         matchLoopJob?.cancel()
+        pendingSaveJob?.cancel()
         _liveMatch.value = null
         virtualMatchClubs = null
-        viewModelScope.launch {
-            careerRepo.deleteCareer()
+        viewModelScope.launch(safeHandler) {
+            _isLoading.value = true
+            runCatching { careerRepo.deleteCareer() }
+            val seeded = withContext(Dispatchers.Default) { SeedData.initialClubs() }
             _career.value = null
-            _availableClubs.value = SeedData.initialClubs()
+            _availableClubs.value = seeded
+            _isLoading.value = false
         }
     }
 
-    private fun updateCareerAndPersist(transform: (CareerState) -> CareerState) {
+    private fun schedulePersist(state: CareerState, immediate: Boolean = false) {
+        pendingSaveJob?.cancel()
+        pendingSaveJob = viewModelScope.launch(safeHandler) {
+            if (!immediate) delay(450L)
+            careerRepo.saveCareer(state, slotId = 0)
+        }
+    }
+
+    private fun updateCareerAndPersist(debounce: Boolean = false, transform: (CareerState) -> CareerState) {
         val current = _career.value ?: return
         val updated = transform(current)
         _career.value = updated
-        viewModelScope.launch { careerRepo.saveCareer(updated, slotId = 0) }
+        schedulePersist(updated, immediate = !debounce)
+    }
+
+    private fun updateCareerHeavyAsync(transform: (CareerState) -> CareerState) {
+        val current = _career.value ?: return
+        viewModelScope.launch(safeHandler) {
+            _isLoading.value = true
+            val updated = withContext(Dispatchers.Default) { transform(current) }
+            _career.value = updated
+            _isLoading.value = false
+            schedulePersist(updated, immediate = true)
+        }
     }
 
     // ---- MULTI-SLOT SAVE & LOAD ----
@@ -173,10 +229,10 @@ class Sm27ViewModel(
         } else next
     }
 
-    // ---- INDIVIDUAL PLAYER TACTICAL ROLES ----
+    // ---- INDIVIDUAL PLAYER TACTICAL ROLES & INSTRUCTIONS ----
 
     fun setPlayerTacticalRole(playerId: String, role: PlayerRole) {
-        updateCareerAndPersist { state ->
+        updateCareerAndPersist(debounce = true) { state ->
             state.copy(clubs = state.clubs.map { club ->
                 if (club.id != state.userClubId) club else club.copy(
                     squad = club.squad.map { p -> if (p.id == playerId) p.copy(tacticalRole = role) else p }
@@ -185,10 +241,20 @@ class Sm27ViewModel(
         }
     }
 
-    // ---- TACTICS & DRAWING BOARD ----
+    fun setPlayerInstruction(playerId: String, instruction: PlayerInstruction) {
+        updateCareerAndPersist(debounce = true) { state ->
+            state.copy(clubs = state.clubs.map { club ->
+                if (club.id != state.userClubId) club else club.copy(
+                    squad = club.squad.map { p -> if (p.id == playerId) p.copy(instruction = instruction) else p }
+                )
+            })
+        }
+    }
+
+    // ---- TACTICS, CUSTOM BLUEPRINTS & DRAWING BOARD ----
 
     fun updateUserTactics(tactics: TacticsConfig) {
-        updateCareerAndPersist { state ->
+        updateCareerAndPersist(debounce = true) { state ->
             state.copy(clubs = state.clubs.map { club ->
                 if (club.id == state.userClubId) {
                     val resetSlots = if (club.tactics.formation != tactics.formation) emptyMap() else tactics.customSlots
@@ -196,6 +262,49 @@ class Sm27ViewModel(
                 } else club
             })
         }
+    }
+
+    fun saveCustomTactic(nameAr: String, ideaNotesAr: String): String {
+        val state = _career.value ?: return ""
+        val cleanName = nameAr.trim().ifBlank { "تكتيك مخصص ${state.savedTactics.size + 1}" }
+        val cleanNotes = ideaNotesAr.trim()
+        val tacticsCopy = state.userClub.tactics.copy(presetNameAr = cleanName, ideaNotesAr = cleanNotes)
+        val saved = SavedTactic(
+            id = "ct_${System.currentTimeMillis()}",
+            nameAr = cleanName,
+            ideaNotesAr = cleanNotes,
+            tactics = tacticsCopy
+        )
+        updateCareerAndPersist { cur ->
+            cur.copy(
+                savedTactics = (listOf(saved) + cur.savedTactics).take(12),
+                clubs = cur.clubs.map { c -> if (c.id == cur.userClubId) c.copy(tactics = tacticsCopy) else c }
+            )
+        }
+        return "تم حفظ التكتيك «$cleanName» بكل مراكزه وأسهمه وأفكاره!"
+    }
+
+    fun loadCustomTactic(saved: SavedTactic): String {
+        updateCareerAndPersist { cur ->
+            cur.copy(clubs = cur.clubs.map { c ->
+                if (c.id == cur.userClubId) c.copy(tactics = saved.tactics) else c
+            })
+        }
+        return "تم تطبيق تكتيكك الخاص «${saved.nameAr}» (${saved.tactics.formation.label})!"
+    }
+
+    fun deleteCustomTactic(tacticId: String) {
+        updateCareerAndPersist { cur ->
+            cur.copy(savedTactics = cur.savedTactics.filterNot { it.id == tacticId })
+        }
+    }
+
+    fun respondToUnionDemand(accept: Boolean): String {
+        val state = _career.value ?: return ""
+        val (nextState, msg) = CareerWorldEngine.applyUnionResponse(state, accept)
+        _career.value = nextState
+        schedulePersist(nextState, immediate = true)
+        return msg
     }
 
     fun applyManagerPreset(preset: ManagerPreset) {
@@ -294,8 +403,10 @@ class Sm27ViewModel(
         }
 
         updateCareerAndPersist { cur ->
+            val nextDaysLeft = (cur.daysUntilNextMatch - 1).coerceAtLeast(0)
             cur.copy(
                 dayNumber = cur.dayNumber + 1,
+                daysUntilNextMatch = nextDaysLeft,
                 lastTrainingNote = note,
                 clubs = cur.clubs.map { c ->
                     if (c.id != club.id) c else c.copy(
@@ -310,7 +421,7 @@ class Sm27ViewModel(
     }
 
     fun updateCustomSlotPosition(slotIndex: Int, x: Float, y: Float) {
-        updateCareerAndPersist { state ->
+        updateCareerAndPersist(debounce = true) { state ->
             state.copy(clubs = state.clubs.map { club ->
                 if (club.id != state.userClubId) club else {
                     val base = club.tactics.slotFor(slotIndex)
@@ -423,7 +534,7 @@ class Sm27ViewModel(
 
     // ---- TRANSFER MARKET & FREE AGENTS ----
 
-    fun buyPlayer(player: Player): Result<String> {
+    fun buyPlayer(player: Player, customBidM: Float? = null): Result<String> {
         val state = _career.value ?: return Result.failure(IllegalStateException("لا توجد مسيرة نشطة"))
         if (!state.transferWindow.isOpen) {
             return Result.failure(IllegalStateException("نافذة الانتقالات مغلقة حالياً! يمكنك التعاقد مع اللاعبين الأحرار أو الانتظار للشتاء."))
@@ -434,12 +545,21 @@ class Sm27ViewModel(
         }
         val discount = (1.05f - (userClub.scoutingLevel - 1) * 0.04f).coerceAtLeast(0.85f)
         val askingPrice = ((player.valueM * discount * 10f).roundToInt() / 10f).coerceAtLeast(0.5f)
-        if (userClub.budgetM < askingPrice) {
-            return Result.failure(IllegalStateException("الميزانية غير كافية (المطلوب €${askingPrice}M)."))
+        val offerPrice = customBidM?.let { ((it * 10f).roundToInt() / 10f).coerceAtLeast(0.2f) } ?: askingPrice
+        if (userClub.budgetM < offerPrice) {
+            return Result.failure(IllegalStateException("الميزانية غير كافية (المطلوب €${offerPrice}M)."))
         }
         val seller = state.clubById(player.clubId)
         if (seller != null && seller.squad.size <= 13) {
             return Result.failure(IllegalStateException("${seller.nameAr} يرفض البيع لقلة البدلاء."))
+        }
+        // Realistic seller valuation negotiation check if user bids below asking price
+        if (offerPrice < askingPrice * 0.84f) {
+            val counter = ((askingPrice * 0.96f * 10f).roundToInt() / 10f)
+            return Result.failure(IllegalStateException("${seller?.nameAr ?: "النادي"} رفض العرض المنخفض (€${offerPrice}M) ويطالب بما لا يقل عن €${counter}M!"))
+        }
+        if (offerPrice < askingPrice * 0.95f && Random.nextFloat() < 0.45f) {
+            return Result.failure(IllegalStateException("اقتربت الصفقة! ${seller?.nameAr ?: "النادي"} يطلب رفع العرض إلى €${askingPrice}M لإتمام البيع."))
         }
 
         val movedPlayer = player.copy(clubId = userClub.id, morale = 90, squadTier = SquadTier.FIRST_TEAM)
@@ -447,7 +567,7 @@ class Sm27ViewModel(
             val newClubs = cur.clubs.map { club ->
                 when (club.id) {
                     userClub.id -> club.copy(
-                        budgetM = ((club.budgetM - askingPrice) * 10f).roundToInt() / 10f,
+                        budgetM = ((club.budgetM - offerPrice) * 10f).roundToInt() / 10f,
                         squad = club.squad + movedPlayer
                     )
                     player.clubId -> {
@@ -457,7 +577,7 @@ class Sm27ViewModel(
                             newStart.add(remaining.first { it.id !in newStart }.id)
                         }
                         club.copy(
-                            budgetM = ((club.budgetM + askingPrice) * 10f).roundToInt() / 10f,
+                            budgetM = ((club.budgetM + offerPrice) * 10f).roundToInt() / 10f,
                             squad = remaining,
                             startingIds = newStart
                         )
@@ -467,7 +587,7 @@ class Sm27ViewModel(
             }
             cur.copy(clubs = newClubs)
         }
-        return Result.success("تم التعاقد مع ${player.name} مقابل €${askingPrice}M!")
+        return Result.success("تم التعاقد مع ${player.name} مقابل €${offerPrice}M!")
     }
 
     fun signFreeAgent(player: Player): Result<String> {
@@ -709,7 +829,7 @@ class Sm27ViewModel(
 
     fun acceptJobOffer(offer: JobOffer): Result<String> {
         val state = _career.value ?: return Result.failure(IllegalStateException("لا توجد مسيرة"))
-        updateCareerAndPersist { cur ->
+        updateCareerHeavyAsync { cur ->
             val nextClubs = cur.clubs.map { c ->
                 when (c.id) {
                     offer.clubId -> c.copy(managerNameAr = cur.managerName)
@@ -717,6 +837,7 @@ class Sm27ViewModel(
                     else -> c
                 }
             }
+            val newClub = nextClubs.firstOrNull { it.id == offer.clubId } ?: nextClubs.first()
             cur.copy(
                 userClubId = offer.clubId,
                 clubs = nextClubs,
@@ -727,6 +848,9 @@ class Sm27ViewModel(
                 incomingOffers = emptyList(),
                 jobOffers = cur.jobOffers.filterNot { it.id == offer.id },
                 cupFixtures = SeedData.createAllCompetitions(nextClubs, offer.clubId),
+                clubPresident = PresidencyCatalog.buildForClub(newClub),
+                squadUnion = PresidencyCatalog.buildInitialUnion(newClub),
+                daysUntilNextMatch = 3,
                 newsFeed = (listOf(NewsItem("move_${System.nanoTime()}", cur.dayNumber, cur.currentMatchday, NewsCategory.MANAGER, "تعيين رسمي: ${cur.managerName} مدرباً لـ ${offer.clubNameAr}!", "راتب €${offer.salaryK}K أسبوعياً بعقد ${offer.contractYears} سنوات • الهدف: ${offer.objectiveAr}")) + cur.newsFeed).take(30)
             )
         }
@@ -865,8 +989,20 @@ class Sm27ViewModel(
 
     fun toggleMatchPause() {
         val cur = _liveMatch.value ?: return
-        if (cur.isFinished) return
+        if (cur.isFinished || cur.isHalfTime) return
         _liveMatch.value = cur.copy(isPaused = !cur.isPaused)
+    }
+
+    fun applyHalfTimeTalk(talk: TeamTalkOption) {
+        val cur = _liveMatch.value ?: return
+        val state = _career.value
+        val userIsHome = virtualMatchClubs != null || cur.homeClubId == state?.userClubId
+        _liveMatch.value = MatchEngine.applyTeamTalk(cur, talk, userIsHome)
+    }
+
+    fun resumeSecondHalf() {
+        val cur = _liveMatch.value ?: return
+        _liveMatch.value = cur.copy(isHalfTime = false, isPaused = false, halfTimeDone = true)
     }
 
     fun triggerShout(shout: TouchlineShout) {
@@ -909,9 +1045,11 @@ class Sm27ViewModel(
     fun makeLiveSubstitution(outPlayerId: String, inPlayerId: String): Boolean {
         val cur = _liveMatch.value ?: return false
         val state = _career.value ?: return false
-        if (cur.homeSubsUsed >= 5 || cur.isFinished) return false
+        if (cur.isFinished) return false
         val userClub = virtualMatchClubs?.first ?: state.userClub
         val userIsHome = cur.homeClubId == userClub.id
+        val subsUsed = if (userIsHome) cur.homeSubsUsed else cur.awaySubsUsed
+        if (subsUsed >= 5) return false
         val lineup = (if (userIsHome) cur.homeLineupIds else cur.awayLineupIds).toMutableList()
         val idx = lineup.indexOf(outPlayerId)
         if (idx < 0 || inPlayerId in lineup) return false
@@ -929,7 +1067,7 @@ class Sm27ViewModel(
         _liveMatch.value = if (userIsHome) {
             cur.copy(homeLineupIds = lineup, homeSubsUsed = cur.homeSubsUsed + 1, events = (listOf(evt) + cur.events).take(40))
         } else {
-            cur.copy(awayLineupIds = lineup, homeSubsUsed = cur.homeSubsUsed + 1, events = (listOf(evt) + cur.events).take(40))
+            cur.copy(awayLineupIds = lineup, awaySubsUsed = cur.awaySubsUsed + 1, events = (listOf(evt) + cur.events).take(40))
         }
         return true
     }
@@ -996,7 +1134,7 @@ class Sm27ViewModel(
             return
         }
 
-        updateCareerAndPersist { state ->
+        updateCareerHeavyAsync { state ->
             val currentDayFixtures = state.fixtures.filter { it.matchday == state.currentMatchday && !it.played }
             val results = mutableListOf<QuickSimResult>()
 
@@ -1229,12 +1367,18 @@ class Sm27ViewModel(
     }
 
     fun startNextSeason() {
-        updateCareerAndPersist { state ->
+        updateCareerHeavyAsync { state ->
             val startYear = state.seasonLabel.substringBefore('/').toIntOrNull() ?: 2026
             val nextLabel = "${startYear + 1}/${(startYear + 2) % 100}"
+            // Precompute sorted league positions once (O(N) instead of O(N^2))
+            val posByClubId = mutableMapOf<String, Int>()
+            WorldCatalog.leagues.forEach { lg ->
+                state.sortedTable(lg.id).forEachIndexed { idx, entry ->
+                    posByClubId[entry.clubId] = idx
+                }
+            }
             val updatedClubs = state.clubs.map { club ->
-                val leagueSorted = state.sortedTable(club.leagueId)
-                val pos = leagueSorted.indexOfFirst { it.clubId == club.id }
+                val pos = posByClubId[club.id] ?: 10
                 val prizeBonus = when (pos) { 0 -> 45f; 1 -> 30f; 2 -> 20f; else -> 10f }
                 club.copy(
                     budgetM = ((club.budgetM + prizeBonus) * 10f).roundToInt() / 10f,
@@ -1251,19 +1395,24 @@ class Sm27ViewModel(
                     academyU19 = club.academyU19.map { p -> p.copy(age = p.age + 1, overall = (p.overall + 2).coerceAtMost(p.potential)) }
                 )
             }
-            // End-of-season loan returns and Bosman free pre-contract arrivals
+            // Pre-index arrivals and loan returns once (O(N) instead of O(N^2)!)
+            val arrivalsByClub = updatedClubs.flatMap { it.squad }
+                .filter { it.preContractClubId != null }
+                .groupBy { it.preContractClubId!! }
+            val loanReturnsByClub = updatedClubs.flatMap { it.squad }
+                .filter { it.isOnLoan && it.loanFromClubId != null }
+                .groupBy { it.loanFromClubId!! }
+
             val clubsAfterTransfers = updatedClubs.map { club ->
                 val staying = club.squad.filter { !it.isOnLoan && it.preContractClubId == null }.map { p ->
                     p.copy(contractYears = (p.contractYears - 1).coerceAtLeast(0))
                 }.toMutableList()
-                // Players arriving via free pre-contract
-                val arrivals = updatedClubs.flatMap { it.squad }.filter { it.preContractClubId == club.id }
-                    .map { it.copy(clubId = club.id, preContractClubId = null, contractYears = 3, isOnLoan = false, loanFromClubId = null, morale = 90) }
-                staying.addAll(arrivals)
-                // Loans returning to owner club
-                val returnedLoans = updatedClubs.flatMap { it.squad }.filter { it.isOnLoan && it.loanFromClubId == club.id }
-                    .map { it.copy(clubId = club.id, isOnLoan = false, loanFromClubId = null, contractYears = 2) }
-                staying.addAll(returnedLoans)
+                arrivalsByClub[club.id]?.forEach { p ->
+                    staying.add(p.copy(clubId = club.id, preContractClubId = null, contractYears = 3, isOnLoan = false, loanFromClubId = null, morale = 90))
+                }
+                loanReturnsByClub[club.id]?.forEach { p ->
+                    staying.add(p.copy(clubId = club.id, isOnLoan = false, loanFromClubId = null, contractYears = 2))
+                }
                 val finalSquad = staying.distinctBy { it.id }
                 val finalStart = club.startingIds.filter { id -> finalSquad.any { it.id == id } }.toMutableList()
                 while (finalStart.size < 11 && finalSquad.any { it.id !in finalStart }) {
@@ -1278,6 +1427,7 @@ class Sm27ViewModel(
             state.copy(
                 seasonLabel = nextLabel,
                 currentMatchday = 1,
+                daysUntilNextMatch = 3,
                 totalMatchdays = allFixtures.maxOfOrNull { it.matchday } ?: 10,
                 clubs = clubsAfterTransfers,
                 fixtures = allFixtures,

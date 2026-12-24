@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.sm27.model.Club
 import com.example.sm27.model.Player
+import com.example.sm27.model.PlayerInstruction
 import com.example.sm27.model.PlayerRole
 import com.example.ui.theme.CardCrimson
 import com.example.ui.theme.FloodlightGold
@@ -64,7 +65,7 @@ fun RivalNegotiationDialog(
     club: Club?,
     askingPriceM: Float,
     isWindowOpen: Boolean,
-    onBuy: () -> Unit,
+    onBuy: (customBidM: Float) -> Unit,
     onPayReleaseClause: () -> Unit,
     onLoan: () -> Unit,
     onApproachPreContract: () -> Unit,
@@ -72,6 +73,9 @@ fun RivalNegotiationDialog(
 ) {
     val clauseM = player.effectiveReleaseClauseM
     val loanFeeM = ((player.valueM * 0.14f) * 10f).roundToInt() / 10f
+    var offerBidM by remember(player.id, askingPriceM) { mutableFloatStateOf(askingPriceM) }
+    val minBid = (askingPriceM * 0.70f).coerceAtLeast(0.2f)
+    val maxBid = (askingPriceM * 1.45f).coerceAtLeast(minBid + 1f)
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
@@ -130,16 +134,33 @@ fun RivalNegotiationDialog(
                     }
                 }
 
-                // Option 1: Direct Transfer Offer
+                // Option 1: Negotiable Direct Transfer Offer
+                val roundedBid = ((offerBidM * 10f).roundToInt() / 10f)
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("عرضك المالي للتفاوض", style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            "€${roundedBid}M (المطلوب €${askingPriceM}M)",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold),
+                            color = if (roundedBid >= askingPriceM * 0.95f) PitchEmerald else FloodlightGold
+                        )
+                    }
+                    Slider(
+                        value = offerBidM.coerceIn(minBid, maxBid),
+                        onValueChange = { offerBidM = it },
+                        valueRange = minBid..maxBid,
+                        colors = SliderDefaults.colors(thumbColor = PitchEmerald, activeTrackColor = PitchEmerald)
+                    )
+                }
                 Button(
-                    onClick = { onBuy(); onDismiss() },
+                    onClick = { onBuy(roundedBid); onDismiss() },
                     enabled = isWindowOpen,
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = PitchEmerald)
                 ) {
                     Icon(Icons.Outlined.Handshake, contentDescription = null, tint = StadiumNight, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("شراء تفاوضي (€${askingPriceM}M)", color = StadiumNight, fontWeight = FontWeight.Bold)
+                    Text("إرسال عرض شراء (€${roundedBid}M)", color = StadiumNight, fontWeight = FontWeight.Bold)
                 }
 
                 // Option 2: Trigger Release Clause
@@ -207,6 +228,7 @@ fun OwnPlayerContractDialog(
     club: Club,
     onRenew: (wageK: Int, years: Int, clauseM: Float, bonusM: Float) -> Unit,
     onAssignRole: (PlayerRole) -> Unit,
+    onAssignInstruction: ((PlayerInstruction) -> Unit)? = null,
     onSell: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
@@ -274,6 +296,24 @@ fun OwnPlayerContractDialog(
                     }
                 }
                 Text(player.tacticalRole.descAr, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                if (onAssignInstruction != null) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text("تعليمات التحرك الفردية", style = MaterialTheme.typography.labelLarge, color = TacticalSky)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        PlayerInstruction.entries.forEach { ins ->
+                            FilterChip(
+                                selected = player.instruction == ins,
+                                onClick = { onAssignInstruction(ins) },
+                                label = { Text(ins.labelAr, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                    Text(player.instruction.descAr, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
 
                 Spacer(modifier = Modifier.height(4.dp))
                 Text("التفاوض على تمديد العقد", style = MaterialTheme.typography.labelLarge, color = FloodlightGold)

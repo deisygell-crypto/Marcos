@@ -19,7 +19,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.EmojiEvents
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.AlertDialog
@@ -127,6 +129,41 @@ fun CareerScreen(
                 KpiTile("نسبة الفوز", "${ms.winRatePct}%", PitchEmerald, Modifier.weight(1f))
                 KpiTile("أهداف له", ms.goalsFor.toString(), TacticalSky, Modifier.weight(1f))
                 KpiTile("عليه", ms.goalsAgainst.toString(), CardCrimson, Modifier.weight(1f))
+            }
+        }
+
+        // Club Presidency & Players' Union Summary
+        item {
+            val pres = career.effectivePresident
+            val union = career.effectiveUnion
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, if (union.strikeRiskPct >= 55) CardCrimson.copy(alpha = 0.7f) else FloodlightGold.copy(alpha = 0.45f))
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.AccountBalance, contentDescription = null, tint = FloodlightGold, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("الرئاسة: ${pres.nameAr} (${pres.personality.labelAr})", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = FloodlightGold)
+                    }
+                    Text(pres.directiveAr, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        KpiTile("رضا الرئيس", "${pres.approvalPct}%", if (pres.approvalPct >= 55) PitchEmerald else CardCrimson, Modifier.weight(1f))
+                        KpiTile("صبر الإدارة", "${pres.patiencePct}%", if (pres.patiencePct >= 50) TacticalSky else CardCrimson, Modifier.weight(1f))
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Groups, contentDescription = null, tint = TacticalSky, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("نقابة اللاعبين (القائد: ${union.captainName})", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = TacticalSky)
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        KpiTile("قوة النقابة", "${union.powerPct}%", FloodlightGold, Modifier.weight(1f))
+                        KpiTile("التلاحم", "${union.unityPct}%", PitchEmerald, Modifier.weight(1f))
+                        KpiTile("خطر الإضراب", "${union.strikeRiskPct}%", if (union.strikeRiskPct >= 50) CardCrimson else PitchEmerald, Modifier.weight(1f))
+                    }
+                }
             }
         }
 

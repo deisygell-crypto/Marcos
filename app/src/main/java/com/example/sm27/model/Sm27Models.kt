@@ -125,6 +125,132 @@ enum class FormationType(
             PitchSlot(0.36f, 0.22f, "ST", PositionGroup.ATTACKER),
             PitchSlot(0.64f, 0.22f, "ST", PositionGroup.ATTACKER)
         )
+    ),
+    F4141(
+        id = "4-1-4-1",
+        label = "4-1-4-1",
+        labelAr = "4-1-4-1 انضباط",
+        slots = listOf(
+            PitchSlot(0.50f, 0.90f, "GK", PositionGroup.GOALKEEPER),
+            PitchSlot(0.15f, 0.72f, "LB", PositionGroup.DEFENDER),
+            PitchSlot(0.37f, 0.76f, "CB", PositionGroup.DEFENDER),
+            PitchSlot(0.63f, 0.76f, "CB", PositionGroup.DEFENDER),
+            PitchSlot(0.85f, 0.72f, "RB", PositionGroup.DEFENDER),
+            PitchSlot(0.50f, 0.59f, "CDM", PositionGroup.MIDFIELDER),
+            PitchSlot(0.15f, 0.42f, "LM", PositionGroup.MIDFIELDER),
+            PitchSlot(0.38f, 0.44f, "CM", PositionGroup.MIDFIELDER),
+            PitchSlot(0.62f, 0.44f, "CM", PositionGroup.MIDFIELDER),
+            PitchSlot(0.85f, 0.42f, "RM", PositionGroup.MIDFIELDER),
+            PitchSlot(0.50f, 0.16f, "ST", PositionGroup.ATTACKER)
+        )
+    ),
+    F4312(
+        id = "4-3-1-2",
+        label = "4-3-1-2",
+        labelAr = "4-3-1-2 ماسة",
+        slots = listOf(
+            PitchSlot(0.50f, 0.90f, "GK", PositionGroup.GOALKEEPER),
+            PitchSlot(0.15f, 0.72f, "LB", PositionGroup.DEFENDER),
+            PitchSlot(0.37f, 0.76f, "CB", PositionGroup.DEFENDER),
+            PitchSlot(0.63f, 0.76f, "CB", PositionGroup.DEFENDER),
+            PitchSlot(0.85f, 0.72f, "RB", PositionGroup.DEFENDER),
+            PitchSlot(0.50f, 0.59f, "CDM", PositionGroup.MIDFIELDER),
+            PitchSlot(0.28f, 0.47f, "CM", PositionGroup.MIDFIELDER),
+            PitchSlot(0.72f, 0.47f, "CM", PositionGroup.MIDFIELDER),
+            PitchSlot(0.50f, 0.34f, "CAM", PositionGroup.MIDFIELDER),
+            PitchSlot(0.35f, 0.17f, "ST", PositionGroup.ATTACKER),
+            PitchSlot(0.65f, 0.17f, "ST", PositionGroup.ATTACKER)
+        )
+    ),
+    F343(
+        id = "3-4-3",
+        label = "3-4-3",
+        labelAr = "3-4-3 هجوم كاسح",
+        slots = listOf(
+            PitchSlot(0.50f, 0.90f, "GK", PositionGroup.GOALKEEPER),
+            PitchSlot(0.26f, 0.75f, "CB", PositionGroup.DEFENDER),
+            PitchSlot(0.50f, 0.78f, "CB", PositionGroup.DEFENDER),
+            PitchSlot(0.74f, 0.75f, "CB", PositionGroup.DEFENDER),
+            PitchSlot(0.12f, 0.50f, "LWB", PositionGroup.DEFENDER),
+            PitchSlot(0.38f, 0.52f, "CM", PositionGroup.MIDFIELDER),
+            PitchSlot(0.62f, 0.52f, "CM", PositionGroup.MIDFIELDER),
+            PitchSlot(0.88f, 0.50f, "RWB", PositionGroup.DEFENDER),
+            PitchSlot(0.20f, 0.23f, "LW", PositionGroup.ATTACKER),
+            PitchSlot(0.50f, 0.16f, "ST", PositionGroup.ATTACKER),
+            PitchSlot(0.80f, 0.23f, "RW", PositionGroup.ATTACKER)
+        )
+    ),
+    F4222(
+        id = "4-2-2-2",
+        label = "4-2-2-2",
+        labelAr = "4-2-2-2 ريد بُل",
+        slots = listOf(
+            PitchSlot(0.50f, 0.90f, "GK", PositionGroup.GOALKEEPER),
+            PitchSlot(0.15f, 0.72f, "LB", PositionGroup.DEFENDER),
+            PitchSlot(0.37f, 0.76f, "CB", PositionGroup.DEFENDER),
+            PitchSlot(0.63f, 0.76f, "CB", PositionGroup.DEFENDER),
+            PitchSlot(0.85f, 0.72f, "RB", PositionGroup.DEFENDER),
+            PitchSlot(0.35f, 0.56f, "CDM", PositionGroup.MIDFIELDER),
+            PitchSlot(0.65f, 0.56f, "CDM", PositionGroup.MIDFIELDER),
+            PitchSlot(0.24f, 0.36f, "CAM", PositionGroup.MIDFIELDER),
+            PitchSlot(0.76f, 0.36f, "CAM", PositionGroup.MIDFIELDER),
+            PitchSlot(0.36f, 0.17f, "ST", PositionGroup.ATTACKER),
+            PitchSlot(0.64f, 0.17f, "ST", PositionGroup.ATTACKER)
+        )
+    ),
+    F451(
+        id = "4-5-1",
+        label = "4-5-1",
+        labelAr = "4-5-1 تكتّل وسط",
+        slots = listOf(
+            PitchSlot(0.50f, 0.90f, "GK", PositionGroup.GOALKEEPER),
+            PitchSlot(0.15f, 0.73f, "LB", PositionGroup.DEFENDER),
+            PitchSlot(0.37f, 0.76f, "CB", PositionGroup.DEFENDER),
+            PitchSlot(0.63f, 0.76f, "CB", PositionGroup.DEFENDER),
+            PitchSlot(0.85f, 0.73f, "RB", PositionGroup.DEFENDER),
+            PitchSlot(0.14f, 0.48f, "LM", PositionGroup.MIDFIELDER),
+            PitchSlot(0.32f, 0.52f, "CM", PositionGroup.MIDFIELDER),
+            PitchSlot(0.50f, 0.47f, "CAM", PositionGroup.MIDFIELDER),
+            PitchSlot(0.68f, 0.52f, "CM", PositionGroup.MIDFIELDER),
+            PitchSlot(0.86f, 0.48f, "RM", PositionGroup.MIDFIELDER),
+            PitchSlot(0.50f, 0.17f, "ST", PositionGroup.ATTACKER)
+        )
+    ),
+    F3421(
+        id = "3-4-2-1",
+        label = "3-4-2-1",
+        labelAr = "3-4-2-1 أنصاف مساحات",
+        slots = listOf(
+            PitchSlot(0.50f, 0.90f, "GK", PositionGroup.GOALKEEPER),
+            PitchSlot(0.26f, 0.75f, "CB", PositionGroup.DEFENDER),
+            PitchSlot(0.50f, 0.78f, "CB", PositionGroup.DEFENDER),
+            PitchSlot(0.74f, 0.75f, "CB", PositionGroup.DEFENDER),
+            PitchSlot(0.12f, 0.52f, "LWB", PositionGroup.DEFENDER),
+            PitchSlot(0.38f, 0.54f, "CDM", PositionGroup.MIDFIELDER),
+            PitchSlot(0.62f, 0.54f, "CDM", PositionGroup.MIDFIELDER),
+            PitchSlot(0.88f, 0.52f, "RWB", PositionGroup.DEFENDER),
+            PitchSlot(0.32f, 0.33f, "CAM", PositionGroup.MIDFIELDER),
+            PitchSlot(0.68f, 0.33f, "CAM", PositionGroup.MIDFIELDER),
+            PitchSlot(0.50f, 0.15f, "ST", PositionGroup.ATTACKER)
+        )
+    ),
+    F523(
+        id = "5-2-3",
+        label = "5-2-3",
+        labelAr = "5-2-3 تحوّلات",
+        slots = listOf(
+            PitchSlot(0.50f, 0.90f, "GK", PositionGroup.GOALKEEPER),
+            PitchSlot(0.11f, 0.67f, "LWB", PositionGroup.DEFENDER),
+            PitchSlot(0.30f, 0.76f, "CB", PositionGroup.DEFENDER),
+            PitchSlot(0.50f, 0.78f, "CB", PositionGroup.DEFENDER),
+            PitchSlot(0.70f, 0.76f, "CB", PositionGroup.DEFENDER),
+            PitchSlot(0.89f, 0.67f, "RWB", PositionGroup.DEFENDER),
+            PitchSlot(0.38f, 0.52f, "CM", PositionGroup.MIDFIELDER),
+            PitchSlot(0.62f, 0.52f, "CM", PositionGroup.MIDFIELDER),
+            PitchSlot(0.20f, 0.23f, "LW", PositionGroup.ATTACKER),
+            PitchSlot(0.50f, 0.16f, "ST", PositionGroup.ATTACKER),
+            PitchSlot(0.80f, 0.23f, "RW", PositionGroup.ATTACKER)
+        )
     );
 
     companion object {
@@ -182,6 +308,10 @@ data class TacticsConfig(
     val tackling: TacklingIntensity = TacklingIntensity.BALANCED,
     val attackApproach: AttackApproach = AttackApproach.WORK_INTO_BOX,
     val presetNameAr: String? = null,
+    val ideaNotesAr: String = "",
+    val offsideTrap: Boolean = false,
+    val counterAttack: Boolean = false,
+    val playOutFromBack: Boolean = true,
     val customSlots: Map<Int, PitchSlot> = emptyMap(),
     val runArrows: List<RunArrow> = emptyList()
 ) {
@@ -226,7 +356,8 @@ data class Player(
     val contractMood: Int = 0, // -1 stalling/unhappy, 0 neutral, +1 happy
     val stallingDemandWageK: Int = 0,
     val preContractClubId: String? = null,
-    val tacticalRole: PlayerRole = PlayerRole.DEFAULT
+    val tacticalRole: PlayerRole = PlayerRole.DEFAULT,
+    val instruction: PlayerInstruction = PlayerInstruction.BALANCED
 ) {
     val isInjured: Boolean get() = injuredDays > 0
     val isReadyForMatch: Boolean get() = !isInjured && stamina >= 68
@@ -373,10 +504,20 @@ data class CareerState(
     val autoSkipGoalReplay: Boolean = false,
     val autoSkipVarReplay: Boolean = false,
     val activeSaveSlot: Int = 1,
-    val dataVersion: Int = 4
+    val savedTactics: List<SavedTactic> = emptyList(),
+    val clubPresident: ClubPresident? = null,
+    val squadUnion: SquadUnionState? = null,
+    val daysUntilNextMatch: Int = 3,
+    val dataVersion: Int = 5
 ) {
     val userClub: Club
         get() = clubs.firstOrNull { it.id == userClubId } ?: clubs.first()
+
+    val effectivePresident: ClubPresident
+        get() = clubPresident ?: PresidencyCatalog.buildForClub(userClub)
+
+    val effectiveUnion: SquadUnionState
+        get() = squadUnion ?: PresidencyCatalog.buildInitialUnion(userClub)
 
     val userLeagueId: String
         get() = userClub.leagueId

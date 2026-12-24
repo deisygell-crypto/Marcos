@@ -9,13 +9,14 @@ import com.example.sm27.model.PositionGroup
 import com.example.sm27.model.RunArrow
 import com.example.sm27.model.RunArrowKind
 import com.example.sm27.model.TacticsConfig
+import com.example.sm27.model.TeamTalkOption
 import com.example.sm27.model.TouchlineShout
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
 enum class MatchEventType {
-    KICKOFF, GOAL, GOAL_DISALLOWED, VAR_CHECK, PENALTY, SHOT_SAVED, SHOT_WIDE, WOODWORK, CORNER, YELLOW_CARD, SUB, TACTIC, SHOUT, FULL_TIME
+    KICKOFF, HALF_TIME, GOAL, GOAL_DISALLOWED, VAR_CHECK, PENALTY, SHOT_SAVED, SHOT_WIDE, WOODWORK, CORNER, YELLOW_CARD, SUB, TACTIC, SHOUT, FULL_TIME
 }
 
 enum class VarIncidentKind(val titleAr: String) {
@@ -75,6 +76,11 @@ data class LiveMatchState(
     val awaySecondaryHex: Long,
     val minute: Int = 0,
     val isPaused: Boolean = false,
+    val isHalfTime: Boolean = false,
+    val halfTimeDone: Boolean = false,
+    val selectedTeamTalk: TeamTalkOption? = null,
+    val secondHalfAttackBoost: Float = 1f,
+    val secondHalfDefenseBoost: Float = 1f,
     val isFinished: Boolean = false,
     val homeGoals: Int = 0,
     val awayGoals: Int = 0,
@@ -105,6 +111,7 @@ data class LiveMatchState(
     val homeTactics: TacticsConfig = TacticsConfig(),
     val awayTactics: TacticsConfig = TacticsConfig(),
     val homeSubsUsed: Int = 0,
+    val awaySubsUsed: Int = 0,
     val activeShout: TouchlineShout? = null,
     val shoutMinutesLeft: Int = 0,
     val penaltyNote: String? = null,
@@ -271,15 +278,21 @@ object MatchEngine {
         val nextEvents = state.events.toMutableList()
         var eventCounter = (nextEvents.maxOfOrNull { it.id } ?: 0) + 1
 
-        val homeLineup = state.homeLineupIds.mapNotNull { id -> home.squad.firstOrNull { it.id == id } }.ifEmpty { home.starters }
-        val awayLineup = state.awayLineupIds.mapNotNull { id -> away.squad.firstOrNull { it.id == id } }.ifEmpty { away.starters }
+        val homeLineup = state.homeLineupIds.mapNotNull { id -> home.squad.firstOrNull { it.id == id } }.ifEmpty { home.starters }.ifEmpty { home.squad.take(11) }
+        val awayLineup = state.awayLineupIds.mapNotNull { id -> away.squad.firstOrNull { it.id == id } }.ifEmpty { away.starters }.ifEmpty { away.squad.take(11) }
+        if (homeLineup.isEmpty() || awayLineup.isEmpty()) return state.copy(isFinished = true)
 
         val userIsHome = state.homeClubId == userClubId
         val activeShout = if (state.shoutMinutesLeft > 0) state.activeShout else null
-        val shoutHomeAtk = if (userIsHome && activeShout != null) activeShout.attackBoost else 1f
-        val shoutHomeDef = if (userIsHome && activeShout != null) activeShout.defenseBoost else 1f
-        val shoutAwayAtk = if (!userIsHome && activeShout != null) activeShout.attackBoost else 1f
-        val shoutAwayDef = if (!userIsHome && activeShout != null) activeShout.defenseBoost else 1f
+        val talkHomeAtk = if (userIsHome && state.halfTimeDone) state.secondHalfAttackBoost else 1f
+        val talkHomeDef = if (userIsHome && state.halfTimeDone) state.secondHalfDefenseBoost else 1f
+        val talkAwayAtk = if (!userIsHome && state.halfTimeDone) state.secondHalfAttackBoost else 1f
+        val talkAwayDef = if (!userIsHome && state.halfTimeDone) state.secondHalfDefenseBoost else 1f
+
+        val shoutHomeAtk = (if (userIsHome && activeShout != null) activeShout.attackBoost else 1f) * talkHomeAtk
+        val shoutHomeDef = (if (userIsHome && activeShout != null) activeShout.defenseBoost else 1f) * talkHomeDef
+        val shoutAwayAtk = (if (!userIsHome && activeShout != null) activeShout.attackBoost else 1f) * talkAwayAtk
+        val shoutAwayDef = (if (!userIsHome && activeShout != null) activeShout.defenseBoost else 1f) * talkAwayDef
         val shoutHomeTempo = if (userIsHome && activeShout != null) activeShout.tempoBoost else 1f
         val shoutAwayTempo = if (!userIsHome && activeShout != null) activeShout.tempoBoost else 1f
 
@@ -289,12 +302,14 @@ object MatchEngine {
         val homeArrowBonus = (state.homeTactics.runArrows.size * 0.015f).coerceAtMost(0.06f)
         val awayArrowBonus = (state.awayTactics.runArrows.size * 0.015f).coerceAtMost(0.06f)
 
-        val homeRolePass = homeLineup.map { it.tacticalRole.passBonus }.sum().coerceAtMost(0.18f)
-        val awayRolePass = awayLineup.map { it.tacticalRole.passBonus }.sum().coerceAtMost(0.18f)
+        val homeRolePass = homeLineup.sumOf { (it.tacticalRole.passBonus + it.instruction.passBonus).toDouble() }.toFloat().coerceIn(-0.08f, 0.22f)
+        val awayRolePass = awayLineup.sumOf { (it.tacticalRole.passBonus + it.instruction.passBonus).toDouble() }.toFloat().coerceIn(-0.08f, 0.22f)
+        val homeBackBuild = if (state.homeTactics.playOutFromBack) 0.03f else 0f
+        val awayBackBuild = if (state.awayTactics.playOutFromBack) 0.03f else 0f
         val homeMid = (homeLineup.map { it.passing * 0.6 + it.overall * 0.4 }.average().toFloat()) *
-            (0.92f + state.homeTactics.buildUp.passBonus + homeArrowBonus + homeRolePass) * homeStaminaMod * (1f + home.chemistry * 0.0008f) + 2.5f
+            (0.92f + state.homeTactics.buildUp.passBonus + homeArrowBonus + homeRolePass + homeBackBuild) * homeStaminaMod * (1f + home.chemistry * 0.0008f) + 2.5f
         val awayMid = (awayLineup.map { it.passing * 0.6 + it.overall * 0.4 }.average().toFloat()) *
-            (0.92f + state.awayTactics.buildUp.passBonus + awayArrowBonus + awayRolePass) * awayStaminaMod * (1f + away.chemistry * 0.0008f)
+            (0.92f + state.awayTactics.buildUp.passBonus + awayArrowBonus + awayRolePass + awayBackBuild) * awayStaminaMod * (1f + away.chemistry * 0.0008f)
 
         val homePossChance = (homeMid / (homeMid + awayMid)).coerceIn(0.28f, 0.74f)
         val homeHasBall = if (Random.nextFloat() < 0.35f) Random.nextFloat() < homePossChance else state.homeHasBall
@@ -356,10 +371,12 @@ object MatchEngine {
         ballHeight = if (atkTactics.buildUp.directBonus > 0.05f) Random.nextFloat() * 0.7f else Random.nextFloat() * 0.22f
 
         val inFinalThird = if (homeHasBall) ballX >= 0.72f else ballX <= 0.28f
-        val shotBaseProb = (0.145f * atkTactics.tempo.shotRateMod * atkTactics.attackApproach.shotBonus * tempoShoutMod *
+        val counterBonus = if (atkTactics.counterAttack && atkTactics.buildUp.directBonus >= 0.02f) 1.08f else 1f
+        val offsideBonus = if (defTactics.offsideTrap) 1.08f else 1f
+        val shotBaseProb = (0.145f * atkTactics.tempo.shotRateMod * atkTactics.attackApproach.shotBonus * tempoShoutMod * counterBonus *
             (atkTactics.mentality.attackMod * atkShoutMod) /
-            (defTactics.mentality.defenseMod * defTactics.lineHeight.offsideTrapBonus * defTactics.tackling.winBallBonus * defShoutMod))
-            .coerceIn(0.08f, 0.34f)
+            (defTactics.mentality.defenseMod * defTactics.lineHeight.offsideTrapBonus * offsideBonus * defTactics.tackling.winBallBonus * defShoutMod))
+            .coerceIn(0.08f, 0.36f)
 
         val eventRoll = Random.nextFloat()
         if (inFinalThird && eventRoll < shotBaseProb) {
@@ -367,9 +384,11 @@ object MatchEngine {
             val assister = atkLineup.filter { it.id != shooter.id && it.position.group != PositionGroup.GOALKEEPER }.randomOrNull()
             val gk = defLineup.firstOrNull { it.position.group == PositionGroup.GOALKEEPER } ?: defLineup.first()
 
-            val atkPower = (shooter.shooting * 0.55f + shooter.overall * 0.45f) * atkTactics.mentality.attackMod * atkShoutMod
-            val defPower = (gk.overall * 0.6f + defLineup.filter { it.position.group == PositionGroup.DEFENDER }.map { it.defending }.average().toFloat() * 0.4f) *
-                defTactics.mentality.defenseMod * defShoutMod
+            val defenders = defLineup.filter { it.position.group == PositionGroup.DEFENDER }
+            val avgDef = if (defenders.isEmpty()) gk.overall.toFloat() else defenders.map { it.defending }.average().toFloat()
+            val atkPower = (shooter.shooting * 0.55f + shooter.overall * 0.45f) *
+                (1f + shooter.tacticalRole.shotBonus + shooter.instruction.shotBonus) * atkTactics.mentality.attackMod * atkShoutMod
+            val defPower = (gk.overall * 0.6f + avgDef * 0.4f) * defTactics.mentality.defenseMod * defShoutMod
             val xgValue = ((0.06f + (atkPower / (atkPower + defPower)) * 0.30f) * (if (Random.nextFloat() < 0.3f) 1.4f else 1f))
                 .coerceIn(0.04f, 0.48f)
 
@@ -594,9 +613,26 @@ object MatchEngine {
             }
         }
 
+        val hitHalfTime = (nextMinute == 45 && !state.halfTimeDone && activeVar == null)
+        if (hitHalfTime) {
+            nextEvents.add(
+                0,
+                MatchEvent(
+                    id = eventCounter++,
+                    minute = 45,
+                    type = MatchEventType.HALF_TIME,
+                    isHome = true,
+                    textAr = "استراحة بين الشوطين! النتيجة: ${home.nameAr} $homeGoals - $awayGoals ${away.nameAr}. ادخل غرفة الملابس للخطاب والتبديلات وتعديل التكتيك!"
+                )
+            )
+        }
+
         val nextShoutLeft = (state.shoutMinutesLeft - 1).coerceAtLeast(0)
         return state.copy(
             minute = nextMinute.coerceAtMost(90),
+            isPaused = state.isPaused || hitHalfTime,
+            isHalfTime = hitHalfTime,
+            halfTimeDone = state.halfTimeDone || hitHalfTime,
             isFinished = finished,
             homeGoals = homeGoals,
             awayGoals = awayGoals,
@@ -635,6 +671,35 @@ object MatchEngine {
             homeAssists = homeAssists,
             awayAssists = awayAssists,
             motmName = motm
+        )
+    }
+
+    /**
+     * Applies the manager's half-time locker-room talk and gives stamina/boosts for the 2nd half.
+     */
+    fun applyTeamTalk(state: LiveMatchState, talk: TeamTalkOption, userIsHome: Boolean): LiveMatchState {
+        val nextEvents = state.events.toMutableList()
+        val eid = (nextEvents.maxOfOrNull { it.id } ?: 0) + 1
+        nextEvents.add(
+            0,
+            MatchEvent(
+                id = eid,
+                minute = state.minute,
+                type = MatchEventType.SHOUT,
+                isHome = userIsHome,
+                textAr = "خطاب بين الشوطين (${talk.labelAr}): ${talk.quoteAr}"
+            )
+        )
+        val recover: (PlayerToken) -> PlayerToken = { t ->
+            t.copy(stamina = (t.stamina + talk.staminaDelta).coerceIn(30f, 100f))
+        }
+        return state.copy(
+            selectedTeamTalk = talk,
+            secondHalfAttackBoost = talk.attackBoost,
+            secondHalfDefenseBoost = talk.defenseBoost,
+            homeTokens = if (userIsHome) state.homeTokens.map(recover) else state.homeTokens,
+            awayTokens = if (!userIsHome) state.awayTokens.map(recover) else state.awayTokens,
+            events = nextEvents.take(40)
         )
     }
 
@@ -720,7 +785,7 @@ object MatchEngine {
     }
 
     fun skipToFullTime(state: LiveMatchState, home: Club, away: Club, userClubId: String): LiveMatchState {
-        var cur = state
+        var cur = state.copy(halfTimeDone = true, isHalfTime = false, isPaused = false)
         if (cur.activeVar != null) cur = resolveVarIncident(cur, home, away)
         while (!cur.isFinished && cur.minute < 90) {
             cur = stepMinute(cur, home, away, userClubId)
@@ -753,8 +818,11 @@ object MatchEngine {
         val hGoals = samplePoisson(homeExp).coerceIn(0, 6)
         val aGoals = samplePoisson(awayExp).coerceIn(0, 6)
 
-        val hLineup = home.starters
-        val aLineup = away.starters
+        val hLineup = home.starters.ifEmpty { home.squad.take(11) }
+        val aLineup = away.starters.ifEmpty { away.squad.take(11) }
+        if (hLineup.isEmpty() || aLineup.isEmpty()) {
+            return QuickSimResult(fixture.copy(played = true, homeGoals = hGoals, awayGoals = aGoals), emptyList(), emptyList(), emptyList(), emptyList())
+        }
         val hScorers = List(hGoals) { pickShooter(hLineup).id }
         val hAssists = hScorers.mapNotNull { sid ->
             hLineup.filter { it.id != sid && it.position.group != PositionGroup.GOALKEEPER }.randomOrNull()?.id

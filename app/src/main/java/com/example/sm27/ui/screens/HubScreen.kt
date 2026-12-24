@@ -63,6 +63,7 @@ fun HubScreen(
     onNavigateLeague: () -> Unit,
     onNavigateCareer: () -> Unit,
     onQuickSave: () -> Unit,
+    onRespondUnion: (accept: Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val club = career.userClub
@@ -414,11 +415,12 @@ fun HubScreen(
             }
         }
 
-        // Pre-Match Squad Readiness & Daily Training Card
+        // Pre-Match Squad Readiness, Preparation Countdown & Daily Training Card
         item {
             val readyCount = club.squad.count { it.isReadyForMatch }
             val tiredCount = club.squad.count { !it.isInjured && it.stamina < 68 }
             val injuredCount = club.squad.count { it.isInjured }
+            val daysLeft = career.daysUntilNextMatch
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
@@ -426,9 +428,19 @@ fun HubScreen(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("جاهزية الفريق والتدريب اليومي", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = PitchEmerald)
-                        Text("اليوم ${career.dayNumber}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily), color = FloodlightGold)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("فترة التحضير والتدريب قبل المباراة", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = PitchEmerald)
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (daysLeft == 0) PitchEmerald.copy(alpha = 0.2f) else FloodlightGold.copy(alpha = 0.18f)
+                        ) {
+                            Text(
+                                text = if (daysLeft == 0) "يوم المباراة!" else "متبقي $daysLeft يوم",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold),
+                                color = if (daysLeft == 0) PitchEmerald else FloodlightGold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         KpiTile("جاهز", readyCount.toString(), PitchEmerald, Modifier.weight(1f))
@@ -439,18 +451,79 @@ fun HubScreen(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = { onRunTraining(com.example.sm27.model.TrainingFocus.TACTICAL) },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).height(48.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = TacticalSky)
                         ) {
-                            Text("حصة تدريبية", color = StadiumNight, fontWeight = FontWeight.Bold)
+                            Text("تدريب وتقدم يوم", color = StadiumNight, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                         Button(
                             onClick = { onRunTraining(com.example.sm27.model.TrainingFocus.REST_RECOVERY) },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).height(48.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = PitchEmerald)
                         ) {
-                            Text("راحة واستشفاء", color = StadiumNight, fontWeight = FontWeight.Bold)
+                            Text("راحة واستشفاء", color = StadiumNight, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
+                    }
+                }
+            }
+        }
+
+        // Club Presidency (Simulated Board) & Strong Players' Union Dynamics
+        item {
+            val pres = career.effectivePresident
+            val union = career.effectiveUnion
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, if (union.activeDemand != null) FloodlightGold else TacticalSky.copy(alpha = 0.45f))
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("الرئاسة المحاكاة • ${pres.nameAr}", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = TacticalSky)
+                        Text(pres.personality.labelAr, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = FloodlightGold)
+                    }
+                    Text(pres.directiveAr, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        KpiTile("صبر الرئيس", "${pres.patiencePct}%", if (pres.patiencePct >= 50) TacticalSky else Color(0xFFEF4444), Modifier.weight(1f))
+                        KpiTile("قوة النقابة", "${union.powerPct}%", FloodlightGold, Modifier.weight(1f))
+                        KpiTile("رضا اللاعبين", "${union.satisfactionPct}%", if (union.satisfactionPct >= 55) PitchEmerald else Color(0xFFEF4444), Modifier.weight(1f))
+                    }
+                    val demand = union.activeDemand
+                    if (demand != null) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color(0xFF2B1C07),
+                            border = BorderStroke(1.dp, FloodlightGold)
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("مطالبة عاجلة من نقابة اللاعبين: ${demand.titleAr}", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = FloodlightGold)
+                                Text(demand.bodyAr, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.9f))
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        onClick = { onRespondUnion(true) },
+                                        modifier = Modifier.weight(1f).height(48.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = PitchEmerald)
+                                    ) {
+                                        Text(demand.acceptLabelAr, color = StadiumNight, fontWeight = FontWeight.Bold, maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    Surface(
+                                        onClick = { onRespondUnion(false) },
+                                        modifier = Modifier.weight(1f).height(48.dp),
+                                        shape = RoundedCornerShape(24.dp),
+                                        color = Color(0xFF331114),
+                                        border = BorderStroke(1.dp, Color(0xFFEF4444))
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp)) {
+                                            Text(demand.rejectLabelAr, color = Color(0xFFFFB4B4), fontWeight = FontWeight.Bold, maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        Text(union.lastOutcomeAr, style = MaterialTheme.typography.labelSmall, color = PitchEmerald)
                     }
                 }
             }

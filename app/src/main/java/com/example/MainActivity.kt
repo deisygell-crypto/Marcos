@@ -86,7 +86,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         val db = Sm27Database.getInstance(applicationContext)
-        val careerRepo = CareerRepository(db.dao())
+        val careerRepo = CareerRepository(db.dao(), applicationContext)
         val factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -161,7 +161,7 @@ private fun Sm27AppShell(viewModel: Sm27ViewModel) {
         ) { innerPadding ->
             LiveMatchScreen(
                 match = activeMatch,
-                userClub = activeCareer.userClub,
+                userClub = viewModel.activeUserClubForLiveMatch(activeCareer.userClub),
                 speed = matchSpeed,
                 autoSkipGoalReplay = activeCareer.autoSkipGoalReplay,
                 autoSkipVarReplay = activeCareer.autoSkipVarReplay,
@@ -175,6 +175,8 @@ private fun Sm27AppShell(viewModel: Sm27ViewModel) {
                 onTriggerShout = viewModel::triggerShout,
                 onUpdateLiveTactics = viewModel::updateLiveTactics,
                 onMakeSub = viewModel::makeLiveSubstitution,
+                onSelectHalfTimeTalk = viewModel::applyHalfTimeTalk,
+                onResumeSecondHalf = viewModel::resumeSecondHalf,
                 onFinishMatch = viewModel::finishLiveMatchAndAdvance,
                 modifier = Modifier.padding(innerPadding)
             )
@@ -258,7 +260,8 @@ private fun Sm27AppShell(viewModel: Sm27ViewModel) {
                             onNavigateMarket = { currentTab = Sm27Tab.MARKET },
                             onNavigateLeague = { currentTab = Sm27Tab.LEAGUE },
                             onNavigateCareer = { currentTab = Sm27Tab.CAREER },
-                            onQuickSave = { viewModel.saveToSlot(1, showMessage) }
+                            onQuickSave = { viewModel.saveToSlot(1, showMessage) },
+                            onRespondUnion = { accept -> showMessage(viewModel.respondToUnionDemand(accept)) }
                         )
                         Sm27Tab.TACTICS -> TacticsScreen(
                             club = activeCareer.userClub,
@@ -275,6 +278,14 @@ private fun Sm27AppShell(viewModel: Sm27ViewModel) {
                             onUndoArrow = viewModel::undoRunArrow,
                             onClearDrawings = viewModel::clearTacticalDrawings,
                             onAssignRole = viewModel::setPlayerTacticalRole,
+                            onAssignInstruction = viewModel::setPlayerInstruction,
+                            savedTactics = activeCareer.savedTactics,
+                            onSaveCustomTactic = viewModel::saveCustomTactic,
+                            onLoadCustomTactic = viewModel::loadCustomTactic,
+                            onDeleteCustomTactic = { id ->
+                                viewModel.deleteCustomTactic(id)
+                                showMessage("تم حذف الخطة المحفوظة")
+                            },
                             onRenewContract = viewModel::renewPlayerContract,
                             onPromoteYouth = viewModel::promoteAcademyPlayer,
                             onShowMessage = showMessage
@@ -287,6 +298,7 @@ private fun Sm27AppShell(viewModel: Sm27ViewModel) {
                             onApproachPreContract = viewModel::approachPreContract,
                             onRenewContract = viewModel::renewPlayerContract,
                             onAssignRole = viewModel::setPlayerTacticalRole,
+                            onAssignInstruction = viewModel::setPlayerInstruction,
                             onRespondOffer = viewModel::respondToIncomingOffer,
                             onSignFreeAgent = viewModel::signFreeAgent,
                             onSellPlayer = viewModel::sellPlayer,

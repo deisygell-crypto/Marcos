@@ -84,8 +84,10 @@ import com.example.sm27.model.FormationType
 import com.example.sm27.model.Mentality
 import com.example.sm27.model.PressingStyle
 import com.example.sm27.model.TacticsConfig
+import com.example.sm27.model.TeamTalkOption
 import com.example.sm27.model.TouchlineShout
 import com.example.sm27.ui.components.ClubCrestBadgeRaw
+import com.example.sm27.ui.components.HalfTimeLockerDialog
 import com.example.sm27.ui.components.PlayerFaceAvatar
 import com.example.ui.theme.CardCrimson
 import com.example.ui.theme.FloodlightGold
@@ -119,6 +121,8 @@ fun LiveMatchScreen(
     onTriggerShout: (TouchlineShout) -> Unit,
     onUpdateLiveTactics: (TacticsConfig) -> Unit,
     onMakeSub: (outId: String, inId: String) -> Boolean,
+    onSelectHalfTimeTalk: (TeamTalkOption) -> Unit = {},
+    onResumeSecondHalf: () -> Unit = {},
     onFinishMatch: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -127,6 +131,7 @@ fun LiveMatchScreen(
     var showSubsSheet by remember { mutableStateOf(false) }
 
     val userIsHome = match.homeClubId == userClub.id
+    val userSubsUsed = if (userIsHome) match.homeSubsUsed else match.awaySubsUsed
     val currentUserTactics = if (userIsHome) match.homeTactics else match.awayTactics
     val currentLineupIds = if (userIsHome) match.homeLineupIds else match.awayLineupIds
 
@@ -367,7 +372,7 @@ fun LiveMatchScreen(
                     Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.SwapHoriz, contentDescription = null, tint = FloodlightGold, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("تبديل (${match.homeSubsUsed}/5)", style = MaterialTheme.typography.labelLarge, color = FloodlightGold)
+                        Text("تبديل ($userSubsUsed/5)", style = MaterialTheme.typography.labelLarge, color = FloodlightGold)
                     }
                 }
 
@@ -405,6 +410,47 @@ fun LiveMatchScreen(
                             color = if (isActive) StadiumNight else FloodlightGold,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                         )
+                    }
+                }
+            }
+            // Instant Pause Quick-Action Bar when manager pauses the live match
+            AnimatedVisibility(visible = match.isPaused && !match.isHalfTime) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFF0E222B),
+                    border = BorderStroke(1.5.dp, PitchEmerald)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("متوقفة:", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = PitchEmerald)
+                        Surface(
+                            onClick = { showSubsSheet = true },
+                            shape = RoundedCornerShape(10.dp),
+                            color = FloodlightGold.copy(alpha = 0.18f),
+                            border = BorderStroke(1.dp, FloodlightGold)
+                        ) {
+                            Text("تبديل ($userSubsUsed/5)", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = FloodlightGold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
+                        }
+                        Surface(
+                            onClick = { showTacticsSheet = true },
+                            shape = RoundedCornerShape(10.dp),
+                            color = TacticalSky.copy(alpha = 0.18f),
+                            border = BorderStroke(1.dp, TacticalSky)
+                        ) {
+                            Text("تعديل الخطة", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = TacticalSky, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
+                        }
+                        Spacer(modifier = Modifier.weight(1f))
+                        Surface(
+                            onClick = onTogglePause,
+                            shape = RoundedCornerShape(10.dp),
+                            color = PitchEmerald
+                        ) {
+                            Text("استئناف", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = StadiumNight, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+                        }
                     }
                 }
             }
@@ -524,7 +570,7 @@ fun LiveMatchScreen(
             containerColor = MaterialTheme.colorScheme.surface
         ) {
             Column(modifier = Modifier.padding(16.dp).padding(bottom = 24.dp)) {
-                Text("التبديلات المباشرة (${match.homeSubsUsed}/5)", style = MaterialTheme.typography.titleLarge, color = FloodlightGold)
+                Text("التبديلات المباشرة ($userSubsUsed/5)", style = MaterialTheme.typography.titleLarge, color = FloodlightGold)
                 Text(if (selectedOut == null) "اختر لاعباً للخروج من الملعب:" else "اختر البديل للدخول:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(modifier = Modifier.height(10.dp))
                 LazyColumn(modifier = Modifier.height(300.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -532,8 +578,9 @@ fun LiveMatchScreen(
                     items(list, key = { it.id }) { p ->
                         Surface(
                             onClick = {
-                                if (selectedOut == null) selectedOut = p.id
-                                else { onMakeSub(selectedOut!!, p.id); selectedOut = null; showSubsSheet = false }
+                                val outId = selectedOut
+                                if (outId == null) selectedOut = p.id
+                                else { onMakeSub(outId, p.id); selectedOut = null; showSubsSheet = false }
                             },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
@@ -551,6 +598,18 @@ fun LiveMatchScreen(
                 }
             }
         }
+    }
+
+    if (match.isHalfTime && !match.isFinished) {
+        HalfTimeLockerDialog(
+            match = match,
+            activeUserClub = userClub,
+            userIsHome = userIsHome,
+            onSelectTalk = onSelectHalfTimeTalk,
+            onUpdateTactics = onUpdateLiveTactics,
+            onMakeSub = onMakeSub,
+            onStartSecondHalf = onResumeSecondHalf
+        )
     }
 }
 

@@ -46,7 +46,8 @@ object SeedData {
         age: Int,
         ovr: Int,
         countryCode: String,
-        tier: SquadTier = SquadTier.FIRST_TEAM
+        tier: SquadTier = SquadTier.FIRST_TEAM,
+        leagueId: String = "epl"
     ): Player {
         val seed = abs((clubId + idx + name + tier.name).hashCode())
         val rng = Random(seed)
@@ -67,16 +68,18 @@ object SeedData {
             SquadTier.U21 -> (ovr + rng.nextInt(9, 17)).coerceIn(74, 93)
             SquadTier.FIRST_TEAM -> (ovr + (if (age <= 21) rng.nextInt(5, 10) else if (age <= 25) rng.nextInt(1, 5) else 0)).coerceAtMost(96)
         }
-        val rawValue = when {
-            ovr >= 90 -> 115f + rng.nextInt(0, 40)
-            ovr >= 86 -> 65f + rng.nextInt(0, 32)
-            ovr >= 82 -> 32f + rng.nextInt(0, 22)
-            ovr >= 78 -> 14f + rng.nextInt(0, 14)
-            ovr >= 72 -> 5f + rng.nextInt(0, 7)
-            else -> 0.8f + rng.nextFloat() * 2.5f
-        } * (if (age <= 22) 1.2f else if (age >= 31) 0.65f else 1f)
-        val valueM = ((rawValue * 10f).roundToInt() / 10f).coerceAtLeast(0.5f)
-        val wageK = (valueM * 2.0f).roundToInt().coerceIn(8, 360)
+        val contractYears = if (tier != SquadTier.FIRST_TEAM) rng.nextInt(2, 5)
+            else if (rng.nextFloat() < 0.22f) 1 else rng.nextInt(2, 5)
+        val valueM = calculateRealisticMarketValueM(
+            ovr = ovr.coerceIn(50, 96),
+            potential = pot,
+            age = age,
+            pos = pos,
+            contractYears = contractYears,
+            leagueId = leagueId,
+            jitter = rng.nextFloat()
+        )
+        val wageK = calculateRealisticWageK(valueM, ovr, age, leagueId)
         val natAr = WorldCatalog.countryNameAr[countryCode] ?: "دولي"
 
         return Player(
@@ -102,9 +105,117 @@ object SeedData {
             countryCode = countryCode,
             faceSeed = seed,
             squadTier = tier,
-            contractYears = if (tier != SquadTier.FIRST_TEAM) rng.nextInt(2, 5) else if (rng.nextFloat() < 0.24f) 1 else rng.nextInt(2, 5),
-            releaseClauseM = ((valueM * (1.8f + rng.nextFloat() * 0.9f)) * 10f).roundToInt() / 10f
+            contractYears = contractYears,
+            releaseClauseM = ((valueM * (1.75f + rng.nextFloat() * 0.85f)) * 10f).roundToInt() / 10f
         )
+    }
+
+    /**
+     * Transfermarkt-style realistic € market valuation engine:
+     * Exponential OVR curve (top young 90-93 stars worth €140M-€200M+),
+     * peak age curve, position demand, contract expiry discount, and league prestige.
+     */
+    fun calculateRealisticMarketValueM(
+        ovr: Int,
+        potential: Int,
+        age: Int,
+        pos: PlayerPosition,
+        contractYears: Int,
+        leagueId: String,
+        jitter: Float = 0.5f
+    ): Float {
+        val baseOvrM = when {
+            ovr >= 93 -> 165f
+            ovr == 92 -> 145f
+            ovr == 91 -> 125f
+            ovr == 90 -> 108f
+            ovr == 89 -> 92f
+            ovr == 88 -> 78f
+            ovr == 87 -> 65f
+            ovr == 86 -> 54f
+            ovr == 85 -> 45f
+            ovr == 84 -> 37f
+            ovr == 83 -> 30f
+            ovr == 82 -> 24f
+            ovr == 81 -> 19f
+            ovr == 80 -> 15f
+            ovr == 79 -> 12f
+            ovr == 78 -> 9.5f
+            ovr == 77 -> 7.5f
+            ovr == 76 -> 6.0f
+            ovr == 75 -> 4.8f
+            ovr == 74 -> 3.8f
+            ovr == 73 -> 3.0f
+            ovr == 72 -> 2.4f
+            ovr == 71 -> 1.9f
+            ovr == 70 -> 1.5f
+            ovr >= 67 -> 0.8f + (ovr - 67) * 0.2f
+            ovr >= 62 -> 0.35f + (ovr - 62) * 0.08f
+            else -> 0.15f + (ovr - 50).coerceAtLeast(0) * 0.02f
+        }
+        val ageMod = when {
+            age <= 19 -> 1.38f
+            age <= 21 -> 1.32f
+            age <= 23 -> 1.24f
+            age <= 25 -> 1.15f
+            age <= 27 -> 1.06f
+            age == 28 -> 0.96f
+            age == 29 -> 0.85f
+            age == 30 -> 0.72f
+            age == 31 -> 0.58f
+            age == 32 -> 0.46f
+            age == 33 -> 0.36f
+            age == 34 -> 0.28f
+            age == 35 -> 0.22f
+            else -> 0.15f
+        }
+        val posMod = when (pos) {
+            ST, RW, LW -> 1.18f
+            AM -> 1.14f
+            CM -> 1.05f
+            DM -> 1.00f
+            RB, LB -> 0.92f
+            CB -> 0.88f
+            GK -> 0.68f
+        }
+        val potUpside = ((potential - ovr).coerceIn(0, 18) * 0.025f)
+        val contractMod = when {
+            contractYears <= 1 -> 0.68f
+            contractYears == 2 -> 0.88f
+            contractYears == 3 -> 1.00f
+            else -> 1.08f
+        }
+        val leagueMod = when (leagueId) {
+            "epl" -> 1.14f
+            "laliga", "seriea", "bundesliga", "ligue1" -> 1.04f
+            "sa" -> 0.96f
+            "pt", "nl", "tr" -> 0.86f
+            "eng2" -> 0.80f
+            "esp2", "ita2", "ger2", "fra2" -> 0.72f
+            "eg" -> 0.62f
+            "iq" -> 0.52f
+            "sa2", "tr2", "pt2", "nl2", "eg2", "iq2" -> 0.45f
+            else -> 0.90f
+        }
+        val randomFactor = 0.92f + jitter.coerceIn(0f, 1f) * 0.16f
+        val computed = baseOvrM * ageMod * posMod * (1f + potUpside) * contractMod * leagueMod * randomFactor
+        return ((computed * 10f).roundToInt() / 10f).coerceIn(0.15f, 220f)
+    }
+
+    private fun calculateRealisticWageK(valueM: Float, ovr: Int, age: Int, leagueId: String): Int {
+        val base = when {
+            ovr >= 91 -> 310f
+            ovr >= 88 -> 210f
+            ovr >= 85 -> 135f
+            ovr >= 82 -> 82f
+            ovr >= 78 -> 45f
+            ovr >= 74 -> 22f
+            ovr >= 70 -> 10f
+            else -> 4f
+        }
+        val saudiBoost = if (leagueId == "sa") 1.55f else if (leagueId == "epl") 1.20f else if (leagueId.endsWith("2")) 0.58f else 1.0f
+        val ageBoost = if (age >= 30 && ovr >= 82) 1.12f else 1.0f
+        return ((base * saudiBoost * ageBoost) * 0.75f + valueM * 0.55f).roundToInt().coerceIn(3, 450)
     }
 
     private fun generateName(cc: String, seed: Int): String {
@@ -129,7 +240,8 @@ object SeedData {
             age = age,
             ovr = baseOvr + Random.nextInt(-2, 4),
             countryCode = club.countryCode,
-            tier = tier
+            tier = tier,
+            leagueId = club.leagueId
         )
     }
 
@@ -149,7 +261,8 @@ object SeedData {
                     pos = star.pos,
                     age = star.age,
                     ovr = star.ovr,
-                    countryCode = star.countryCode ?: seed.countryCode
+                    countryCode = star.countryCode ?: seed.countryCode,
+                    leagueId = seed.leagueId
                 )
             )
             usedPositions.add(star.pos)
@@ -166,7 +279,7 @@ object SeedData {
             val ovr = (seed.baseOvr + rng.nextInt(-4, 4)).coerceIn(64, 88)
             val nm = generateName(seed.countryCode, abs((seed.id + idx * 31).hashCode()))
             while (players.any { it.shirtNumber == shirt }) shirt++
-            players.add(makePlayer(seed.id, idx++, nm, shirt++, pos, age, ovr, seed.countryCode))
+            players.add(makePlayer(seed.id, idx++, nm, shirt++, pos, age, ovr, seed.countryCode, SquadTier.FIRST_TEAM, seed.leagueId))
         }
 
         // Youth Academy U21 (6 players)
@@ -175,7 +288,7 @@ object SeedData {
             val age = 19 + (i % 3)
             val ovr = (seed.baseOvr - 12 + rng.nextInt(-2, 4)).coerceIn(58, 76)
             val nm = generateName(seed.countryCode, abs((seed.id + "u21_$i").hashCode()))
-            makePlayer(seed.id, i + 1, nm, 31 + i, pos, age, ovr, seed.countryCode, SquadTier.U21)
+            makePlayer(seed.id, i + 1, nm, 31 + i, pos, age, ovr, seed.countryCode, SquadTier.U21, seed.leagueId)
         }
 
         // Youth Academy U19 (6 players)
@@ -184,7 +297,7 @@ object SeedData {
             val age = 16 + (i % 3)
             val ovr = (seed.baseOvr - 18 + rng.nextInt(-2, 4)).coerceIn(54, 71)
             val nm = generateName(seed.countryCode, abs((seed.id + "u19_$i").hashCode()))
-            makePlayer(seed.id, i + 1, nm, 60 + i, pos, age, ovr, seed.countryCode, SquadTier.U19)
+            makePlayer(seed.id, i + 1, nm, 60 + i, pos, age, ovr, seed.countryCode, SquadTier.U19, seed.leagueId)
         }
 
         // Build optimal starting XI matching 4-3-3
@@ -255,11 +368,11 @@ object SeedData {
             Triple("يوسف عطال", RB, "ALG") to 77,
             Triple("أنتوني مارسيال", ST, "FRA") to 77,
             Triple("رافائيل فاران", CB, "FRA") to 79,
-            Triple("داني كارفاخال", RB, "ESP") to 82
+            Triple("سفيان بوفال", LW, "MAR") to 77
         )
         return seeds.mapIndexed { idx, (info, ovr) ->
             val (name, pos, cc) = info
-            makePlayer("free", idx + 1, name, 10 + idx, pos, 24 + (idx % 10), ovr, cc).copy(
+            makePlayer("free", idx + 1, name, 10 + idx, pos, 24 + (idx % 10), ovr, cc, SquadTier.FIRST_TEAM, "free").copy(
                 valueM = 0f,
                 wageK = (25 + (ovr - 70) * 6).coerceAtLeast(20)
             )
@@ -279,7 +392,8 @@ object SeedData {
                         pos = star.pos,
                         age = star.age,
                         ovr = star.ovr,
-                        countryCode = star.countryCode ?: seed.countryCode
+                        countryCode = star.countryCode ?: seed.countryCode,
+                        leagueId = "intl"
                     )
                 )
             }
@@ -288,7 +402,7 @@ object SeedData {
                 val pos = defaultSquadSlots[squad.size % defaultSquadSlots.size]
                 val nm = generateName(seed.countryCode, abs((seed.id + idx * 17).hashCode()))
                 squad.add(
-                    makePlayer(seed.id, idx++, nm, idx + 1, pos, 23 + (idx % 7), (seed.rating - 4 + (idx % 6)).coerceIn(70, 88), seed.countryCode)
+                    makePlayer(seed.id, idx++, nm, idx + 1, pos, 23 + (idx % 7), (seed.rating - 4 + (idx % 6)).coerceIn(70, 88), seed.countryCode, SquadTier.FIRST_TEAM, "intl")
                 )
             }
             NationalTeam(
@@ -396,6 +510,8 @@ object SeedData {
                 bodyAr = "مجلس الإدارة يمنحك ثقة كاملة وميزانية €${userClub.budgetM}M مع هدف المنافسة القوية في ${userClub.leagueName}."
             )
         )
+        val initialPresident = com.example.sm27.model.PresidencyCatalog.buildForClub(userClub)
+        val initialUnion = com.example.sm27.model.PresidencyCatalog.buildInitialUnion(userClub)
         return CareerState(
             managerName = managerName.ifBlank { "المدرب" },
             userClubId = userClubId,
@@ -409,7 +525,10 @@ object SeedData {
             cupFixtures = createAllCompetitions(clubs, userClubId),
             nationalTeams = buildNationalTeams(),
             newsFeed = initialNews,
-            dataVersion = 4
+            clubPresident = initialPresident,
+            squadUnion = initialUnion,
+            daysUntilNextMatch = 3,
+            dataVersion = 5
         )
     }
 }

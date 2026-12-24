@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Stadium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -69,14 +70,18 @@ fun ClubSelectionScreen(
 ) {
     var selectedRegion by remember { mutableStateOf(LeagueRegion.ALL) }
     var selectedLeagueId by remember { mutableStateOf<String?>(null) }
+    var clubSearch by remember { mutableStateOf("") }
     val filteredLeagues = remember(selectedRegion) {
         if (selectedRegion == LeagueRegion.ALL) WorldCatalog.leagues
         else WorldCatalog.leagues.filter { it.region == selectedRegion }
     }
-    val filteredClubs = remember(clubs, selectedRegion, selectedLeagueId) {
+    val filteredClubs = remember(clubs, selectedRegion, selectedLeagueId, clubSearch) {
         val lgIds = filteredLeagues.map { it.id }.toSet()
+        val q = clubSearch.trim()
         clubs.filter { c ->
-            (selectedLeagueId == null && c.leagueId in lgIds) || c.leagueId == selectedLeagueId
+            val inLeague = (selectedLeagueId == null && c.leagueId in lgIds) || c.leagueId == selectedLeagueId
+            val matchesQuery = q.isEmpty() || c.nameAr.contains(q, true) || c.leagueName.contains(q, true) || c.shortCode.contains(q, true)
+            inLeague && matchesQuery
         }
     }
     var selectedClubId by remember { mutableStateOf(clubs.firstOrNull()?.id.orEmpty()) }
@@ -134,7 +139,7 @@ fun ClubSelectionScreen(
                             color = PitchEmerald
                         )
                         Text(
-                            text = "16 دورياً • 96 نادياً بدرجاتها • 16 منتخباً • أكاديميات U19/U21",
+                            text = "${WorldCatalog.leagues.size} دورياً حقيقياً • ${clubs.size} نادياً • 16 منتخباً • أكاديميات U19/U21",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFFD5E3E8)
                         )
@@ -159,6 +164,24 @@ fun ClubSelectionScreen(
                 shape = RoundedCornerShape(14.dp),
                 label = { Text(stringResource(R.string.manager_name_label)) },
                 placeholder = { Text("مثال: أحمد / Pep / عدنان درجال") },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = PitchEmerald,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                )
+            )
+
+            OutlinedTextField(
+                value = clubSearch,
+                onValueChange = { clubSearch = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("club_search_input"),
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                placeholder = { Text("ابحث عن نادٍ أو دوري...") },
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = PitchEmerald,
                     unfocusedBorderColor = MaterialTheme.colorScheme.outline,

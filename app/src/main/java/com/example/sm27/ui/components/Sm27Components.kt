@@ -86,14 +86,70 @@ fun ClubCrestBadgeRaw(
             }
             drawPath(path = path, color = primary)
 
-            val sash = Path().apply {
-                moveTo(w * 0.14f, h * 0.22f)
-                lineTo(w * 0.86f, h * 0.70f)
-                lineTo(w * 0.78f, h * 0.80f)
-                lineTo(w * 0.12f, h * 0.36f)
-                close()
+            val pattern = ((shortCode.hashCode() + primary.hashCode()) and 0x7FFFFFFF) % 5
+            val accent = secondary.copy(alpha = 0.34f)
+            when (pattern) {
+                0 -> { // Diagonal sash
+                    val sash = Path().apply {
+                        moveTo(w * 0.14f, h * 0.22f)
+                        lineTo(w * 0.86f, h * 0.70f)
+                        lineTo(w * 0.78f, h * 0.80f)
+                        lineTo(w * 0.12f, h * 0.36f)
+                        close()
+                    }
+                    drawPath(path = sash, color = accent)
+                }
+                1 -> { // Vertical center stripe
+                    val stripe = Path().apply {
+                        moveTo(w * 0.38f, h * 0.10f)
+                        lineTo(w * 0.62f, h * 0.10f)
+                        lineTo(w * 0.62f, h * 0.90f)
+                        lineTo(w * 0.38f, h * 0.90f)
+                        close()
+                    }
+                    drawPath(path = stripe, color = accent)
+                }
+                2 -> { // Split halves
+                    val half = Path().apply {
+                        moveTo(w * 0.5f, h * 0.04f)
+                        lineTo(w * 0.92f, h * 0.19f)
+                        lineTo(w * 0.86f, h * 0.66f)
+                        quadraticTo(w * 0.72f, h * 0.87f, w * 0.5f, h * 0.96f)
+                        close()
+                    }
+                    drawPath(path = half, color = accent)
+                }
+                3 -> { // Double hoops
+                    val hoop1 = Path().apply {
+                        moveTo(w * 0.10f, h * 0.30f)
+                        lineTo(w * 0.90f, h * 0.30f)
+                        lineTo(w * 0.88f, h * 0.42f)
+                        lineTo(w * 0.12f, h * 0.42f)
+                        close()
+                    }
+                    val hoop2 = Path().apply {
+                        moveTo(w * 0.15f, h * 0.58f)
+                        lineTo(w * 0.85f, h * 0.58f)
+                        lineTo(w * 0.81f, h * 0.70f)
+                        lineTo(w * 0.19f, h * 0.70f)
+                        close()
+                    }
+                    drawPath(path = hoop1, color = accent)
+                    drawPath(path = hoop2, color = accent)
+                }
+                else -> { // Classic chevron
+                    val chev = Path().apply {
+                        moveTo(w * 0.12f, h * 0.42f)
+                        lineTo(w * 0.5f, h * 0.64f)
+                        lineTo(w * 0.88f, h * 0.42f)
+                        lineTo(w * 0.86f, h * 0.56f)
+                        lineTo(w * 0.5f, h * 0.78f)
+                        lineTo(w * 0.14f, h * 0.56f)
+                        close()
+                    }
+                    drawPath(path = chev, color = accent)
+                }
             }
-            drawPath(path = sash, color = secondary.copy(alpha = 0.28f))
             drawPath(path = path, color = secondary, style = Stroke(width = w * 0.06f))
         }
         Text(

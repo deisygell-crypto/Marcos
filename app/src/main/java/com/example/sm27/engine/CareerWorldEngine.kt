@@ -9,6 +9,11 @@ import com.example.sm27.model.NewsCategory
 import com.example.sm27.model.NewsItem
 import com.example.sm27.model.OfferType
 import com.example.sm27.model.Player
+import com.example.sm27.model.PresidencyCatalog
+import com.example.sm27.model.PresidentPersonality
+import com.example.sm27.model.SquadUnionState
+import com.example.sm27.model.UnionDemand
+import com.example.sm27.model.UnionDemandCategory
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
@@ -181,14 +186,199 @@ object CareerWorldEngine {
             )
         }
 
+        // 5. Evolve Club President (simulated presidency pressure)
+        val curPres = state.clubPresident ?: PresidencyCatalog.buildForClub(userClub)
+        val patienceShift = when {
+            userGoalsFor > userGoalsAgainst -> 3
+            userGoalsFor == userGoalsAgainst -> -2
+            curPres.personality == PresidentPersonality.IMPATIENT -> -10
+            else -> -5
+        }
+        val nextPatience = (curPres.patiencePct + patienceShift).coerceIn(10, 100)
+        val nextPresDirective = when {
+            nextConfidence <= 35 -> "تحذير رسمي من الرئيس ${curPres.nameAr}: لا بد من الفوز في الجولة القادمة وإلا ستتم إقالتك!"
+            userGoalsFor > userGoalsAgainst && userGoalsFor - userGoalsAgainst >= 2 ->
+                "الرئيس ${curPres.nameAr} يشيد بالأداء الهجومي ويدعم خططك في السوق."
+            curPres.personality == PresidentPersonality.YOUTH_FIRST ->
+                "الرئاسة تذكّرك بضرورة ترقية ومشاركة مواهب الأكاديمية هذا الموسم."
+            curPres.personality == PresidentPersonality.ECONOMY ->
+                "احذر من تجاوز الميزانية — الإدارة تراقب قيمة كل صفقة بدقة."
+            else -> curPres.directiveAr
+        }
+        val updatedPresident = curPres.copy(
+            patiencePct = nextPatience,
+            approvalPct = nextConfidence,
+            directiveAr = nextPresDirective,
+            pressureLevelAr = when {
+                nextPatience <= 35 -> "خطير جداً"
+                nextPatience <= 60 -> "مرتفع"
+                else -> "متوسط"
+            }
+        )
+
+        // 6. Evolve Strong Players' Union / Dressing Room Power
+        val curUnion = state.squadUnion ?: PresidencyCatalog.buildInitialUnion(userClub)
+        val avgStam = if (userClub.squad.isEmpty()) 85 else userClub.squad.map { it.stamina }.average().roundToInt()
+        val avgMorale = userClub.avgMorale
+        val unionSatDelta = when {
+            userGoalsFor > userGoalsAgainst -> 4
+            userGoalsFor == userGoalsAgainst -> -1
+            else -> -6
+        } + (if (avgStam < 70) -6 else 1)
+        val nextUnionSat = (curUnion.satisfactionPct + unionSatDelta).coerceIn(15, 100)
+        val nextStrikeRisk = (100 - nextUnionSat + (if (avgStam < 68) 16 else 0) + (if (userGoalsFor < userGoalsAgainst) 8 else 0)).coerceIn(4, 95)
+
+        var activeDemand = curUnion.activeDemand
+        if (activeDemand == null && nextMatchday >= 2 && (avgStam < 74 || avgMorale < 75 || Random.nextFloat() < 0.45f)) {
+            val captainName = curUnion.captainName.ifBlank { userClub.starters.firstOrNull()?.name ?: "القائد" }
+            val benchStar = userClub.bench.maxByOrNull { it.overall }
+            val roll = Random.nextFloat()
+            activeDemand = when {
+                avgStam < 74 -> UnionDemand(
+                    id = "union_rest_${nextMatchday}",
+                    titleAr = "مطالبة النقابة بيوم راحة فوري",
+                    bodyAr = "بقيادة $captainName، تعترض نقابة اللاعبين على ضغط التدريبات (متوسط اللياقة $avgStam%) وتطالب بيوم راحة واستشفاء قبل المباراة القادمة!",
+                    category = UnionDemandCategory.REST,
+                    affectedPlayerName = captainName,
+                    acceptLabelAr = "منح راحة واستشفاء (+لياقة +رضا)",
+                    rejectLabelAr = "رفض الطلب وفرض التدريب",
+                    costM = 0f,
+                    createdDay = nextDay
+                )
+                roll < 0.34f && benchStar != null -> UnionDemand(
+                    id = "union_play_${nextMatchday}_${benchStar.id}",
+                    titleAr = "ضغط غرفة الملابس لإشراك ${benchStar.name}",
+                    bodyAr = "النقابة تتدخل لدعم ${benchStar.name} (${benchStar.overall} OVR) وتطالب بفرصة أساسية أو تعويض نفسي للحفاظ على وحدة التشكيلة.",
+                    category = UnionDemandCategory.PLAYTIME,
+                    affectedPlayerName = benchStar.name,
+                    acceptLabelAr = "التفاهم ووعد بفرصة (+وحدة)",
+                    rejectLabelAr = "تأكيد صلاحيات المدرب",
+                    costM = 0f,
+                    createdDay = nextDay
+                )
+                roll < 0.68f -> {
+                    val bonusCost = (userClub.budgetM * 0.06f).coerceIn(0.6f, 6.0f).let { (it * 10f).roundToInt() / 10f }
+                    UnionDemand(
+                        id = "union_wage_${nextMatchday}",
+                        titleAr = "مطلب مكافأة مالية من النقابة",
+                        bodyAr = "أعضاء النقابة بقيادة $captainName يطالبون بمكافأة تحفيزية (€${bonusCost}M) مقابل الحفاظ على الروح العالية والقتال في الملعب.",
+                        category = UnionDemandCategory.WAGES,
+                        affectedPlayerName = captainName,
+                        acceptLabelAr = "صرف المكافأة (-€${bonusCost}M)",
+                        rejectLabelAr = "رفض الصرف (يزيد التوتر)",
+                        costM = bonusCost,
+                        createdDay = nextDay
+                    )
+                }
+                else -> UnionDemand(
+                    id = "union_tactics_${nextMatchday}",
+                    titleAr = "اجتماع طارئ حول التكتيك",
+                    bodyAr = "نجوم الفريق يطلبون مرونة تكتيكية أكبر وحرية في التحرك داخل الملعب قبل المواجهة القادمة.",
+                    category = UnionDemandCategory.TACTICS,
+                    affectedPlayerName = captainName,
+                    acceptLabelAr = "الاستماع لأفكار اللاعبين (+معنويات)",
+                    rejectLabelAr = "التمسك بخطة المدرب",
+                    costM = 0f,
+                    createdDay = nextDay
+                )
+            }
+            news.add(
+                0,
+                NewsItem(
+                    id = "news_union_${nextMatchday}_${Random.nextInt(999)}",
+                    dayNumber = nextDay,
+                    matchday = nextMatchday,
+                    category = NewsCategory.BOARD,
+                    headlineAr = "تحرك من نقابة اللاعبين: ${activeDemand.titleAr}",
+                    bodyAr = activeDemand.bodyAr
+                )
+            )
+        }
+
+        val updatedUnion = curUnion.copy(
+            powerPct = (52 + (userClub.reputation - 55) / 2 + userClub.squad.count { it.overall >= 82 } * 2).coerceIn(45, 95),
+            unityPct = ((userClub.chemistry * 0.55f) + (nextUnionSat * 0.45f)).roundToInt().coerceIn(25, 98),
+            satisfactionPct = nextUnionSat,
+            strikeRiskPct = nextStrikeRisk,
+            activeDemand = activeDemand
+        )
+
         return state.copy(
             clubs = mutableClubs,
             boardConfidence = nextConfidence,
             isSacked = isSackedNow || state.isSacked,
             incomingOffers = offers.take(8),
             jobOffers = jobs.take(6),
-            newsFeed = news.take(30)
+            newsFeed = news.take(30),
+            clubPresident = updatedPresident,
+            squadUnion = updatedUnion,
+            daysUntilNextMatch = 3
         )
+    }
+
+    /**
+     * Resolves an active Players' Union demand with real squad, budget, and board presidency consequences.
+     */
+    fun applyUnionResponse(state: CareerState, accept: Boolean): Pair<CareerState, String> {
+        val union = state.effectiveUnion
+        val demand = union.activeDemand ?: return state to "لا يوجد مطلب نشط من النقابة حالياً."
+        val club = state.userClub
+        val pres = state.effectivePresident
+
+        if (accept && demand.costM > 0f && club.budgetM < demand.costM) {
+            return state to "الميزانية غير كافية لصرف مكافأة النقابة (€${demand.costM}M)!"
+        }
+
+        val updatedClub = club.copy(
+            budgetM = if (accept && demand.costM > 0f) ((club.budgetM - demand.costM) * 10f).roundToInt() / 10f else club.budgetM,
+            squad = club.squad.map { p ->
+                when {
+                    accept && demand.category == UnionDemandCategory.REST -> p.copy(
+                        stamina = (p.stamina + 14).coerceAtMost(100),
+                        morale = (p.morale + 7).coerceAtMost(100)
+                    )
+                    accept -> p.copy(morale = (p.morale + 8).coerceAtMost(100))
+                    else -> p.copy(morale = (p.morale - 7).coerceAtLeast(35))
+                }
+            }
+        )
+
+        val outcomeMsg = if (accept) {
+            "وافقت على «${demand.titleAr}»: ارتفعت معنويات غرفة الملابس وتماسكت النقابة."
+        } else {
+            "رفضت «${demand.titleAr}»: فرضت سلطتك لكن توتر النقابة ارتفع!"
+        }
+        val nextSat = if (accept) (union.satisfactionPct + 14).coerceAtMost(100) else (union.satisfactionPct - 13).coerceAtLeast(15)
+        val nextBoard = if (accept) (state.boardConfidence + if (demand.costM > 0f) -2 else 2) else (state.boardConfidence + 1)
+        val nextUnion = union.copy(
+            satisfactionPct = nextSat,
+            unityPct = if (accept) (union.unityPct + 8).coerceAtMost(99) else (union.unityPct - 9).coerceAtLeast(25),
+            strikeRiskPct = if (accept) (union.strikeRiskPct - 18).coerceAtLeast(4) else (union.strikeRiskPct + 18).coerceAtMost(95),
+            activeDemand = null,
+            resolvedCount = union.resolvedCount + 1,
+            lastOutcomeAr = outcomeMsg
+        )
+        val nextPres = pres.copy(
+            approvalPct = nextBoard.coerceIn(5, 100),
+            directiveAr = if (!accept && nextSat < 45) "الرئاسة قلقة من تصاعد غضب نقابة اللاعبين داخل غرفة الملابس!" else pres.directiveAr
+        )
+        val nextClubs = state.clubs.map { if (it.id == club.id) updatedClub else it }
+        return state.copy(
+            clubs = nextClubs,
+            boardConfidence = nextBoard.coerceIn(5, 100),
+            squadUnion = nextUnion,
+            clubPresident = nextPres,
+            newsFeed = (listOf(
+                NewsItem(
+                    id = "union_res_${System.nanoTime()}",
+                    dayNumber = state.dayNumber,
+                    matchday = state.currentMatchday,
+                    category = NewsCategory.BOARD,
+                    headlineAr = if (accept) "اتفاق مع نقابة اللاعبين" else "صدام داخل غرفة الملابس!",
+                    bodyAr = outcomeMsg
+                )
+            ) + state.newsFeed).take(30)
+        ) to outcomeMsg
     }
 
     /**

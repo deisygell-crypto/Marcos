@@ -41,6 +41,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -84,10 +85,12 @@ import com.example.sm27.model.ManagerPreset
 import com.example.sm27.model.Mentality
 import com.example.sm27.model.PitchWidth
 import com.example.sm27.model.Player
+import com.example.sm27.model.PlayerInstruction
 import com.example.sm27.model.PlayerRole
 import com.example.sm27.model.PressingStyle
 import com.example.sm27.model.RunArrow
 import com.example.sm27.model.RunArrowKind
+import com.example.sm27.model.SavedTactic
 import com.example.sm27.model.SquadTier
 import com.example.sm27.model.TacklingIntensity
 import com.example.sm27.model.TacticsConfig
@@ -129,6 +132,11 @@ fun TacticsScreen(
     onUndoArrow: () -> Unit,
     onClearDrawings: () -> Unit,
     onAssignRole: (playerId: String, role: PlayerRole) -> Unit,
+    onAssignInstruction: (playerId: String, instruction: PlayerInstruction) -> Unit = { _, _ -> },
+    savedTactics: List<SavedTactic> = emptyList(),
+    onSaveCustomTactic: (name: String, notes: String) -> String = { _, _ -> "" },
+    onLoadCustomTactic: (SavedTactic) -> String = { "" },
+    onDeleteCustomTactic: (String) -> Unit = {},
     onRenewContract: (playerId: String, wageK: Int, years: Int, clauseM: Float, bonusM: Float) -> Result<String>,
     onPromoteYouth: (playerId: String, tier: SquadTier) -> Result<String>,
     onShowMessage: (String) -> Unit,
@@ -210,6 +218,71 @@ fun TacticsScreen(
             }
         }
 
+        // Custom Tactic Builder & Saved Blueprints
+        item {
+            var customName by remember { mutableStateOf("") }
+            var customIdea by remember(tactics.ideaNotesAr) { mutableStateOf(tactics.ideaNotesAr) }
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, PitchEmerald.copy(alpha = 0.45f))
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("بناء وحفظ تكتيكك الخاص (رسم + مراكز + أفكار)", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = PitchEmerald)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = customName,
+                            onValueChange = { customName = it },
+                            label = { Text("اسم التكتيك الخاص", fontSize = 11.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = {
+                                val msg = onSaveCustomTactic(customName, customIdea)
+                                if (msg.isNotBlank()) onShowMessage(msg)
+                                customName = ""
+                            },
+                            modifier = Modifier.height(52.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = PitchEmerald)
+                        ) {
+                            Text("حفظ", color = StadiumNight, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    OutlinedTextField(
+                        value = customIdea,
+                        onValueChange = {
+                            customIdea = it
+                            onUpdateTactics(tactics.copy(ideaNotesAr = it))
+                        },
+                        label = { Text("فكرة وأسلوب التكتيك (اختياري)", fontSize = 11.sp) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (savedTactics.isNotEmpty()) {
+                        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            savedTactics.forEach { st ->
+                                Surface(
+                                    onClick = { onShowMessage(onLoadCustomTactic(st)) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = TacticalSky.copy(alpha = 0.16f),
+                                    border = BorderStroke(1.dp, TacticalSky.copy(alpha = 0.6f))
+                                ) {
+                                    Row(modifier = Modifier.padding(start = 10.dp, end = 2.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text("${st.nameAr} (${st.tactics.formation.label})", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = TacticalSky)
+                                        IconButton(onClick = { onDeleteCustomTactic(st.id) }) {
+                                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "حذف التكتيك", tint = CardCrimson, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         when (sectionTab) {
             // ---------------- 1. MOVEMENT & PITCH BOARD ----------------
             0 -> {
@@ -286,6 +359,23 @@ fun TacticsScreen(
                             TacticChipRow("شدة الضغط", PressingStyle.entries, tactics.pressing, { it.labelAr }) { onUpdateTactics(tactics.copy(pressing = it, presetNameAr = null)) }
                             TacticChipRow("ارتفاع خط الدفاع", DefensiveLineHeight.entries, tactics.lineHeight, { it.labelAr }) { onUpdateTactics(tactics.copy(lineHeight = it, presetNameAr = null)) }
                             TacticChipRow("حدة التدخلات والالتحامات", TacklingIntensity.entries, tactics.tackling, { it.labelAr }) { onUpdateTactics(tactics.copy(tackling = it, presetNameAr = null)) }
+                            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(
+                                    selected = tactics.offsideTrap,
+                                    onClick = { onUpdateTactics(tactics.copy(offsideTrap = !tactics.offsideTrap, presetNameAr = null)) },
+                                    label = { Text("مصيدة التسلل") }
+                                )
+                                FilterChip(
+                                    selected = tactics.counterAttack,
+                                    onClick = { onUpdateTactics(tactics.copy(counterAttack = !tactics.counterAttack, presetNameAr = null)) },
+                                    label = { Text("الهجمات المرتدة السريعة") }
+                                )
+                                FilterChip(
+                                    selected = tactics.playOutFromBack,
+                                    onClick = { onUpdateTactics(tactics.copy(playOutFromBack = !tactics.playOutFromBack, presetNameAr = null)) },
+                                    label = { Text("البناء من الحارس") }
+                                )
+                            }
                         }
                     }
                 }
@@ -418,6 +508,7 @@ fun TacticsScreen(
                 club = club,
                 onRenew = { w, y, c, b -> onRenewContract(livePlayer.id, w, y, c, b).onSuccess(onShowMessage).onFailure { onShowMessage(it.message.orEmpty()) } },
                 onAssignRole = { role -> onAssignRole(livePlayer.id, role); onShowMessage("تم تعيين دور ${role.labelAr} لـ ${livePlayer.name}") },
+                onAssignInstruction = { ins -> onAssignInstruction(livePlayer.id, ins); onShowMessage("تم تعيين تعليمات «${ins.labelAr}» لـ ${livePlayer.name}") },
                 onDismiss = { inspectedPlayer = null }
             )
         }

@@ -68,6 +68,7 @@ import com.example.sm27.model.FacilityKind
 import com.example.sm27.model.IncomingOffer
 import com.example.sm27.model.OfferType
 import com.example.sm27.model.Player
+import com.example.sm27.model.PlayerInstruction
 import com.example.sm27.model.PlayerRole
 import com.example.sm27.model.PositionGroup
 import com.example.sm27.model.SquadTier
@@ -87,12 +88,13 @@ import kotlin.math.roundToInt
 @Composable
 fun MarketScreen(
     career: CareerState,
-    onBuyPlayer: (Player) -> Result<String>,
+    onBuyPlayer: (Player, Float?) -> Result<String>,
     onPayReleaseClause: (Player) -> Result<String>,
     onLoanInPlayer: (Player) -> Result<String>,
     onApproachPreContract: (Player) -> Result<String>,
     onRenewContract: (playerId: String, wageK: Int, years: Int, clauseM: Float, bonusM: Float) -> Result<String>,
     onAssignRole: (playerId: String, role: PlayerRole) -> Unit,
+    onAssignInstruction: ((playerId: String, instruction: PlayerInstruction) -> Unit)? = null,
     onRespondOffer: (IncomingOffer, Boolean) -> Result<String>,
     onSignFreeAgent: (Player) -> Result<String>,
     onSellPlayer: (Player) -> Result<String>,
@@ -468,7 +470,7 @@ fun MarketScreen(
                     club = club,
                     askingPriceM = asking,
                     isWindowOpen = window.isOpen,
-                    onBuy = { onBuyPlayer(player).onSuccess(onShowMessage).onFailure { onShowMessage(it.message.orEmpty()) } },
+                    onBuy = { customBid -> onBuyPlayer(player, customBid).onSuccess(onShowMessage).onFailure { onShowMessage(it.message.orEmpty()) } },
                     onPayReleaseClause = { onPayReleaseClause(player).onSuccess(onShowMessage).onFailure { onShowMessage(it.message.orEmpty()) } },
                     onLoan = { onLoanInPlayer(player).onSuccess(onShowMessage).onFailure { onShowMessage(it.message.orEmpty()) } },
                     onApproachPreContract = { onApproachPreContract(player).onSuccess(onShowMessage).onFailure { onShowMessage(it.message.orEmpty()) } },
@@ -482,6 +484,9 @@ fun MarketScreen(
                     club = userClub,
                     onRenew = { w, y, c, b -> onRenewContract(livePlayer.id, w, y, c, b).onSuccess(onShowMessage).onFailure { onShowMessage(it.message.orEmpty()) } },
                     onAssignRole = { role -> onAssignRole(livePlayer.id, role); onShowMessage("تم تعيين دور ${role.labelAr} لـ ${livePlayer.name}") },
+                    onAssignInstruction = onAssignInstruction?.let { cb ->
+                        { instr -> cb(livePlayer.id, instr); onShowMessage("تم تعيين تعليمة: ${instr.labelAr}") }
+                    },
                     onSell = { onSellPlayer(livePlayer).onSuccess(onShowMessage).onFailure { onShowMessage(it.message.orEmpty()) } },
                     onDismiss = { inspected = null }
                 )
