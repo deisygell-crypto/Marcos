@@ -1,34 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">PyHost VPS</string>
+    <string name="app_name">درع تلجرام</string>
 
     <!-- Navigation -->
-    <string name="nav_dashboard">الرئيسية</string>
-    <string name="nav_projects">المشاريع</string>
-    <string name="nav_files">الملفات</string>
-    <string name="nav_vps">السيرفرات</string>
-    <string name="nav_system">النظام</string>
+    <string name="nav_home">الرئيسية</string>
+    <string name="nav_groups">المجموعات</string>
+    <string name="nav_commands">الأوامر</string>
+    <string name="nav_logs">السجل</string>
+    <string name="nav_settings">الإعدادات</string>
 
-    <!-- Common -->
-    <string name="action_start">تشغيل</string>
-    <string name="action_stop">إيقاف</string>
-    <string name="action_restart">إعادة تشغيل</string>
-    <string name="action_delete">حذف</string>
-    <string name="action_save">حفظ</string>
-    <string name="action_cancel">إلغاء</string>
-    <string name="action_confirm">تأكيد</string>
-    <string name="action_upload">رفع ملفات</string>
-    <string name="action_close">إغلاق</string>
-    <string name="action_copy">نسخ</string>
-    <string name="action_refresh">تحديث</string>
-    <string name="action_open">فتح</string>
-    <string name="action_create">إنشاء</string>
-    <string name="action_connect">اتصال</string>
-    <string name="action_disconnect">قطع الاتصال</string>
-
-    <!-- Foreground Service Notification -->
-    <string name="notif_channel_name">خدمة استضافة بايثون الدائمة</string>
-    <string name="notif_channel_desc">إشعار مستمر للحفاظ على عمل ملفات بايثون وجلسات VPS في الخلفية</string>
-    <string name="notif_title_active">خادم بايثون قيد التشغيل</string>
-    <string name="notif_title_idle">خادم بايثون جاهز للعمل</string>
-    <string name="notif_stop_all">إيقاف الكل</string>
+    <!-- Notification -->
+    <string name="notif_channel_name">خدمة حماية تلجرام الدائمة</string>
+    <string name="notif_channel_desc">تشغيل بوت حماية المجموعات والقنوات في الخلفية بشكل مستمر وسريع</string>
+    <string name="notif_title_running">بوت الحماية متصل ويعمل</string>
+    <string name="notif_title_paused">بوت الحماية متوقف مؤقتاً</string>
+    <string name="notif_action_stop">إيقاف البوت</string>
 </resources>

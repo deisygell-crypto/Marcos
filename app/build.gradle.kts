@@ -6,7 +6,7 @@ plugins {
   alias(libs.plugins.google.devtools.ksp)
   alias(libs.plugins.secrets)
   alias(libs.plugins.google.services)
-  alias(libs.plugins.chaquopy)
+  // alias(libs.plugins.chaquopy)
 }
 
 android {
@@ -75,6 +75,7 @@ android {
   }
 }
 
+/* Chaquopy disabled — pure Kotlin Telegram Bot API engine is faster and lighter
 chaquopy {
   defaultConfig {
     version = "3.11"
@@ -97,6 +98,7 @@ chaquopy {
     }
   }
 }
+*/
 
 // Configure the Secrets Gradle Plugin to use .env and .env.example files
 // to match the convention used in Web projects.
@@ -134,7 +136,7 @@ dependencies {
   implementation(libs.androidx.room.ktx)
   implementation(libs.androidx.room.runtime)
   implementation(libs.coil.compose)
-  implementation(libs.mwiede.jsch)
+  // implementation(libs.mwiede.jsch)
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
   // Uncomment to use Firestore:

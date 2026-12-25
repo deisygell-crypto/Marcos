@@ -9,77 +9,77 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-private val DarkClassicScheme = darkColorScheme(
-    primary = SteelBlue,
+private val GuardDarkColorScheme = darkColorScheme(
+    primary = TelegramCyan,
     onPrimary = Color.White,
-    primaryContainer = SteelBlueContainer,
-    onPrimaryContainer = SteelBlueLight,
-    secondary = ServerEmeraldBright,
-    onSecondary = Color(0xFF06210C),
-    secondaryContainer = ServerEmeraldContainer,
-    onSecondaryContainer = ServerEmeraldBright,
-    tertiary = WarnAmberBright,
-    onTertiary = Color(0xFF281A00),
-    tertiaryContainer = WarnAmberContainer,
-    onTertiaryContainer = WarnAmberBright,
-    error = CriticalCrimson,
+    primaryContainer = TelegramCyanContainer,
+    onPrimaryContainer = TelegramCyanBright,
+    secondary = ShieldEmerald,
+    onSecondary = Color(0xFF022C22),
+    secondaryContainer = ShieldEmeraldContainer,
+    onSecondaryContainer = ShieldEmeraldBright,
+    tertiary = GuardAmber,
+    onTertiary = Color(0xFF281900),
+    tertiaryContainer = GuardAmberContainer,
+    onTertiaryContainer = GuardAmberBright,
+    error = GuardCrimson,
     onError = Color.White,
-    errorContainer = CriticalContainer,
-    onErrorContainer = Color(0xFFFFB4AE),
-    background = ObsidianBg,
-    onBackground = TextPrimaryDark,
-    surface = RackSurface,
-    onSurface = TextPrimaryDark,
-    surfaceVariant = RackSurfaceElevated,
-    onSurfaceVariant = TextSecondaryDark,
-    outline = RackBorder,
-    outlineVariant = RackBorderSubtle
+    errorContainer = GuardCrimsonContainer,
+    onErrorContainer = GuardCrimsonBright,
+    background = GuardObsidianBg,
+    onBackground = GuardTextPrimaryDark,
+    surface = GuardSurface,
+    onSurface = GuardTextPrimaryDark,
+    surfaceVariant = GuardSurfaceElevated,
+    onSurfaceVariant = GuardTextSecondaryDark,
+    outline = GuardBorder,
+    outlineVariant = GuardBorderSubtle
 )
 
-private val LightClassicScheme = lightColorScheme(
-    primary = NavyPrimary,
+private val GuardLightColorScheme = lightColorScheme(
+    primary = TelegramCyanLight,
     onPrimary = Color.White,
-    primaryContainer = NavyContainer,
-    onPrimaryContainer = NavyPrimary,
-    secondary = EmeraldLightTheme,
+    primaryContainer = TelegramCyanLightContainer,
+    onPrimaryContainer = TelegramCyanLight,
+    secondary = ShieldEmeraldLight,
     onSecondary = Color.White,
-    secondaryContainer = EmeraldLightContainer,
-    onSecondaryContainer = EmeraldLightTheme,
-    tertiary = Color(0xFFB45309),
+    secondaryContainer = ShieldEmeraldLightContainer,
+    onSecondaryContainer = ShieldEmeraldLight,
+    tertiary = GuardAmberLight,
     onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFFEF3C7),
-    onTertiaryContainer = Color(0xFF92400E),
-    error = Color(0xFFCF222E),
+    tertiaryContainer = GuardAmberLightContainer,
+    onTertiaryContainer = GuardAmberLight,
+    error = GuardCrimsonLight,
     onError = Color.White,
-    errorContainer = Color(0xFFFFEBE9),
-    onErrorContainer = Color(0xFF82071E),
-    background = PorcelainBg,
-    onBackground = TextPrimaryLight,
-    surface = PorcelainSurface,
-    onSurface = TextPrimaryLight,
-    surfaceVariant = PorcelainSurfaceElevated,
-    onSurfaceVariant = TextSecondaryLight,
-    outline = PorcelainBorder,
-    outlineVariant = Color(0xFFE5E9F0)
+    errorContainer = GuardCrimsonLightContainer,
+    onErrorContainer = GuardCrimsonLight,
+    background = GuardLightBg,
+    onBackground = GuardTextPrimaryLight,
+    surface = GuardLightSurface,
+    onSurface = GuardTextPrimaryLight,
+    surfaceVariant = GuardLightSurfaceElevated,
+    onSurfaceVariant = GuardTextSecondaryLight,
+    outline = GuardLightBorder,
+    outlineVariant = GuardLightBorderSubtle
 )
 
-private val ClassicShapes = Shapes(
-    extraSmall = RoundedCornerShape(4.dp),
-    small = RoundedCornerShape(6.dp),
-    medium = RoundedCornerShape(10.dp),
-    large = RoundedCornerShape(12.dp),
-    extraLarge = RoundedCornerShape(16.dp)
+private val GuardShapes = Shapes(
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(18.dp),
+    extraLarge = RoundedCornerShape(24.dp)
 )
 
 @Composable
-fun PyHostTheme(
+fun GuardBotTheme(
     darkTheme: Boolean = true,
     content: @Composable () -> Unit
 ) {
     MaterialTheme(
-        colorScheme = if (darkTheme) DarkClassicScheme else LightClassicScheme,
-        typography = PyHostTypography,
-        shapes = ClassicShapes,
+        colorScheme = if (darkTheme) GuardDarkColorScheme else GuardLightColorScheme,
+        typography = GuardTypography,
+        shapes = GuardShapes,
         content = content
     )
 }
