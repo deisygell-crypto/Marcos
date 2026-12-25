@@ -3,6 +3,7 @@ package com.example.pyhost.service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import com.example.PyHostApplication
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,7 +18,7 @@ class BootReceiver : BroadcastReceiver() {
 
         val pending = goAsync()
         val app = context.applicationContext as? PyHostApplication ?: run {
-            pending.finish()
+            runCatching { pending.finish() }
             return
         }
 
@@ -27,15 +28,21 @@ class BootReceiver : BroadcastReceiver() {
                 if (prefs.autoStartOnBoot) {
                     val autoProjects = app.database.dao().getAutoStartProjects()
                     if (autoProjects.isNotEmpty()) {
-                        runCatching { PyHostService.start(context) }
+                        PyHostService.start(context.applicationContext)
                         autoProjects.forEach { proj ->
-                            val dir = app.fileStorage.getProjectDir(proj.id)
-                            app.runtimeManager.startProject(proj, dir)
+                            runCatching {
+                                val dir = app.fileStorage.getProjectDir(proj.id)
+                                app.runtimeManager.startProject(proj, dir)
+                            }.onFailure {
+                                Log.w("BootReceiver", "Skipped auto-start for ${proj.id}: ${it.message}")
+                            }
                         }
                     }
                 }
+            } catch (t: Throwable) {
+                Log.w("BootReceiver", "Boot auto-start error handled safely", t)
             } finally {
-                pending.finish()
+                runCatching { pending.finish() }
             }
         }
     }

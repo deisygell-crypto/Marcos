@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -82,12 +84,20 @@ class PyRuntimeCallback(
 ) {
     @Suppress("unused")
     fun onLog(projectId: String, line: String, isError: Boolean) {
-        onLogEvent(projectId, line, isError)
+        try {
+            onLogEvent(projectId, line, isError)
+        } catch (t: Throwable) {
+            Log.w("PyRuntimeCallback", "onLog error guarded", t)
+        }
     }
 
     @Suppress("unused")
     fun onStatusChange(projectId: String, state: String, exitCode: Int, message: String) {
-        onStatusEvent(projectId, state, exitCode, message)
+        try {
+            onStatusEvent(projectId, state, exitCode, message)
+        } catch (t: Throwable) {
+            Log.w("PyRuntimeCallback", "onStatusChange error guarded", t)
+        }
     }
 }
 
@@ -96,8 +106,9 @@ class PyRuntimeManager(
     private val dao: PyHostDao
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val initMutex = Mutex()
     private val initialized = AtomicBoolean(false)
-    private var runnerModule: PyObject? = null
+    @Volatile private var runnerModule: PyObject? = null
     private var lineSeq = 0L
 
     private val maxBufferLines = 600
@@ -127,31 +138,36 @@ class PyRuntimeManager(
 
     suspend fun ensureInitialized(): Boolean = withContext(Dispatchers.IO) {
         if (initialized.get() && runnerModule != null) return@withContext true
-        try {
-            if (!Python.isStarted()) {
-                Python.start(AndroidPlatform(context.applicationContext))
-            }
-            val py = Python.getInstance()
-            val mod = py.getModule("pyhost_runner")
-            val infoJson = mod.callAttr("init_engine", logsDir.absolutePath, callback).toString()
-            runnerModule = mod
-            initialized.set(true)
-            _runtimeInfo.value = parseRuntimeInfo(infoJson).copy(isInitialized = true, initError = null)
-            dao.insertAuditLog(
-                AuditLogEntity(
-                    source = "SYSTEM",
-                    level = LogLevel.SUCCESS.name,
-                    message = "محرك Python ${_runtimeInfo.value.pythonVersion} المعزول جاهز (${_runtimeInfo.value.packages.size} حزمة مدمجة)"
+        initMutex.withLock {
+            if (initialized.get() && runnerModule != null) return@withLock true
+            try {
+                if (!Python.isStarted()) {
+                    Python.start(AndroidPlatform(context.applicationContext))
+                }
+                val py = Python.getInstance()
+                val mod = py.getModule("pyhost_runner")
+                val infoJson = mod.callAttr("init_engine", logsDir.absolutePath, callback).toString()
+                runnerModule = mod
+                initialized.set(true)
+                _runtimeInfo.value = parseRuntimeInfo(infoJson).copy(isInitialized = true, initError = null)
+                runCatching {
+                    dao.insertAuditLog(
+                        AuditLogEntity(
+                            source = "SYSTEM",
+                            level = LogLevel.SUCCESS.name,
+                            message = "محرك Python ${_runtimeInfo.value.pythonVersion} المعزول جاهز (${_runtimeInfo.value.packages.size} حزمة مدمجة)"
+                        )
+                    )
+                }
+                true
+            } catch (t: Throwable) {
+                Log.e("PyRuntimeManager", "Failed to initialize Python", t)
+                _runtimeInfo.value = _runtimeInfo.value.copy(
+                    isInitialized = false,
+                    initError = t.message ?: "تعذّر تهيئة محرك بايثون"
                 )
-            )
-            true
-        } catch (t: Throwable) {
-            Log.e("PyRuntimeManager", "Failed to initialize Python", t)
-            _runtimeInfo.value = _runtimeInfo.value.copy(
-                isInitialized = false,
-                initError = t.message ?: "تعذّر تهيئة محرك بايثون"
-            )
-            false
+                false
+            }
         }
     }
 

@@ -25,6 +25,16 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Set up Python 3.11 (required by Chaquopy)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Verify Python 3.11 availability
+        run: |
+          which python3.11 || true
+          python3.11 --version || python3 --version
+
       - name: Restore debug keystore (fixes validateSigningDebug)
         run: |
           if [ -f debug.keystore.base64 ]; then
@@ -53,9 +63,9 @@ jobs:
             echo "Restored app/google-services.json from GitHub secret."
           fi
           if [ -f app/google-services.json ]; then
-            echo "Firebase Gemini engine ENABLED (app/google-services.json found)."
+            echo "Found app/google-services.json."
           else
-            echo "::notice::app/google-services.json not found — APK will build cleanly and default to Open-Source engines (Pollinations Free / OpenRouter / Groq / Ollama)!"
+            echo "::notice::app/google-services.json not found — PyHost VPS does not require Firebase and will build cleanly."
           fi
 
       - name: Ensure Android SDK platform 37 is available
@@ -93,7 +103,7 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OfuqAI-debug-apk
+          name: PyHostVPS-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
           if-no-files-found: error
@@ -105,9 +115,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="latest-apk"
-          cp app/build/outputs/apk/debug/app-debug.apk OfuqAI-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk PyHostVPS-debug.apk
           gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
-          gh release create "$TAG" OfuqAI-debug.apk \
-            --title "أفق AI - نسخة كاملة بنماذج مفتوحة المصدر" \
-            --notes "APK جاهز للتحميل يعمل فوراً بالنماذج مفتوحة المصدر (Pollinations / OpenRouter / Groq / Ollama) وكذلك Firebase Gemini عند توفر google-services.json." \
+          gh release create "$TAG" PyHostVPS-debug.apk \
+            --title "PyHost VPS - Debug APK" \
+            --notes "APK مبني بنجاح مع محرك Python 3.11 المعزول (Chaquopy) ومدير VPS عبر SSH/SFTP." \
             --latest

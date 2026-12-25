@@ -61,7 +61,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.example.pyhost.ui.PyHostViewModel
 import com.example.pyhost.ui.components.QuickDeployDialog
 import com.example.pyhost.ui.components.QuickDeployPendingFile
@@ -147,12 +149,22 @@ private fun PyHostAppShell(viewModel: PyHostViewModel) {
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            val (name, size) = viewModel.fileStorage.queryFileMeta(uri)
-            pendingQuickDeploy = QuickDeployPendingFile(uri, name, size)
+            scope.launch {
+                val (name, size) = withContext(Dispatchers.IO) {
+                    runCatching { viewModel.fileStorage.queryFileMeta(uri) }
+                        .getOrDefault("project.py" to -1L)
+                }
+                pendingQuickDeploy = QuickDeployPendingFile(uri, name, size)
+            }
         }
     }
     val launchQuickDeployPicker: () -> Unit = {
-        quickDeployPicker.launch(arrayOf("*/*"))
+        runCatching { quickDeployPicker.launch(arrayOf("*/*")) }
+            .onFailure {
+                scope.launch {
+                    snackbarHostState.showSnackbar("تعذّر فتح مدير الملفات على هذا الجهاز")
+                }
+            }
     }
 
     val notifLauncher = rememberLauncherForActivityResult(
@@ -166,7 +178,7 @@ private fun PyHostAppShell(viewModel: PyHostViewModel) {
                 Manifest.permission.POST_NOTIFICATIONS
             ) == PackageManager.PERMISSION_GRANTED
             if (!granted) {
-                notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                runCatching { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
             }
         }
     }

@@ -36,30 +36,45 @@ data class DeviceMetrics(
 
 object DeviceTelemetry {
     fun snapshot(context: Context): DeviceMetrics {
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-        val memInfo = ActivityManager.MemoryInfo()
-        am?.getMemoryInfo(memInfo)
-        val ramTotal = memInfo.totalMem.coerceAtLeast(1L)
-        val ramUsed = (ramTotal - memInfo.availMem).coerceAtLeast(0L)
+        var ramTotal = 1L
+        var ramUsed = 0L
+        runCatching {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val memInfo = ActivityManager.MemoryInfo()
+            am?.getMemoryInfo(memInfo)
+            ramTotal = memInfo.totalMem.coerceAtLeast(1L)
+            ramUsed = (ramTotal - memInfo.availMem).coerceAtLeast(0L)
+        }
 
-        val stat = runCatching { StatFs(context.filesDir.absolutePath) }
-            .getOrElse { StatFs(Environment.getDataDirectory().absolutePath) }
-        val storageTotal = stat.totalBytes.coerceAtLeast(1L)
-        val storageFree = stat.availableBytes
-        val storageUsed = (storageTotal - storageFree).coerceAtLeast(0L)
+        var storageTotal = 1L
+        var storageUsed = 0L
+        runCatching {
+            val stat = runCatching { StatFs(context.filesDir.absolutePath) }
+                .getOrElse { StatFs(Environment.getDataDirectory().absolutePath) }
+            storageTotal = stat.totalBytes.coerceAtLeast(1L)
+            val storageFree = stat.availableBytes
+            storageUsed = (storageTotal - storageFree).coerceAtLeast(0L)
+        }
 
-        val batteryIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-        val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
-        val pct = if (level >= 0 && scale > 0) ((level * 100f) / scale).toInt() else 0
-        val tempTenths = batteryIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
-        val status = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
-        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+        var pct = 0
+        var tempTenths = 0
+        var charging = false
+        runCatching {
+            val batteryIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+            pct = if (level >= 0 && scale > 0) ((level * 100f) / scale).toInt() else 0
+            tempTenths = batteryIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
+            val status = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+            charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+        }
 
-        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-        val ignoringOpt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            pm?.isIgnoringBatteryOptimizations(context.packageName) ?: false
-        } else true
+        val ignoringOpt = runCatching {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                pm?.isIgnoringBatteryOptimizations(context.packageName) ?: false
+            } else true
+        }.getOrDefault(false)
 
         return DeviceMetrics(
             ramUsedBytes = ramUsed,

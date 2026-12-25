@@ -30,6 +30,7 @@ _MANIFEST_NAME = "pyhost_manifest.json"
 
 _thread_ctx = threading.local()
 _lock = threading.RLock()
+_import_lock = threading.RLock()
 _log_dir = ""
 _callback = None
 _projects = {}  # project_id -> _ProjectRecord
@@ -71,20 +72,32 @@ class _IsolatedEnviron(MutableMapping):
         rec = getattr(_thread_ctx, "record", None)
         return rec.env_dict if rec is not None else self._base
 
+    def encodekey(self, key):
+        return key.decode("utf-8", "surrogateescape") if isinstance(key, (bytes, bytearray)) else str(key)
+
+    def encodevalue(self, value):
+        return value.decode("utf-8", "surrogateescape") if isinstance(value, (bytes, bytearray)) else str(value)
+
     def __getitem__(self, key):
-        return self._active_map()[key]
+        return self._active_map()[self.encodekey(key)]
 
     def __setitem__(self, key, value):
-        self._active_map()[str(key)] = str(value)
+        self._active_map()[self.encodekey(key)] = self.encodevalue(value)
 
     def __delitem__(self, key):
-        del self._active_map()[key]
+        del self._active_map()[self.encodekey(key)]
 
     def __iter__(self):
-        return iter(self._active_map())
+        return iter(list(self._active_map().keys()))
 
     def __len__(self):
         return len(self._active_map())
+
+    def __contains__(self, key):
+        try:
+            return self.encodekey(key) in self._active_map()
+        except Exception:
+            return False
 
     def copy(self):
         return dict(self._active_map())
@@ -94,7 +107,7 @@ class _IsolatedEnviron(MutableMapping):
 
 
 class _IsolatedArgv(list):
-    """Per-project isolated sys.argv proxy."""
+    """Per-project isolated sys.argv proxy delegating all common list operations safely."""
 
     def _current(self):
         rec = getattr(_thread_ctx, "record", None)
@@ -103,11 +116,50 @@ class _IsolatedArgv(list):
     def __getitem__(self, idx):
         return self._current()[idx]
 
+    def __setitem__(self, idx, value):
+        self._current()[idx] = value
+
+    def __delitem__(self, idx):
+        del self._current()[idx]
+
     def __len__(self):
         return len(self._current())
 
+    def __bool__(self):
+        return bool(self._current())
+
     def __iter__(self):
-        return iter(self._current())
+        return iter(list(self._current()))
+
+    def __contains__(self, item):
+        return item in self._current()
+
+    def __eq__(self, other):
+        return self._current() == other
+
+    def __add__(self, other):
+        return list(self._current()) + list(other)
+
+    def copy(self):
+        return list(self._current())
+
+    def append(self, item):
+        self._current().append(item)
+
+    def extend(self, items):
+        self._current().extend(items)
+
+    def insert(self, index, item):
+        self._current().insert(index, item)
+
+    def pop(self, index=-1):
+        return self._current().pop(index)
+
+    def clear(self):
+        self._current().clear()
+
+    def __str__(self):
+        return str(self._current())
 
     def __repr__(self):
         return repr(self._current())
@@ -137,40 +189,44 @@ def _find_in_dir(search_dirs, fullname):
 
 
 def _load_private_module(rec, fullname, file_path, is_pkg, globals_ref):
-    if fullname in rec.private_modules:
-        return rec.private_modules[fullname]
+    with _import_lock:
+        if fullname in rec.private_modules:
+            return rec.private_modules[fullname]
 
-    # Ensure parent package exists privately if dotted import
-    if "." in fullname:
-        parent_name = fullname.rsplit(".", 1)[0]
-        if parent_name not in rec.private_modules:
-            p_path, p_is_pkg = _find_in_dir([rec.project_dir, rec.pkgs_dir], parent_name)
-            if p_path is not None:
-                _load_private_module(rec, parent_name, p_path, p_is_pkg, globals_ref)
+        # Ensure parent package exists privately if dotted import
+        if "." in fullname:
+            parent_name = fullname.rsplit(".", 1)[0]
+            if parent_name not in rec.private_modules:
+                p_path, p_is_pkg = _find_in_dir([rec.project_dir, rec.pkgs_dir], parent_name)
+                if p_path is not None:
+                    _load_private_module(rec, parent_name, p_path, p_is_pkg, globals_ref)
 
-    spec = importlib.util.spec_from_file_location(
-        fullname,
-        file_path,
-        submodule_search_locations=[os.path.dirname(file_path)] if is_pkg else None,
-    )
-    if spec is None or spec.loader is None:
-        raise ImportError(f"Cannot create spec for isolated module {fullname}")
-    module = importlib.util.module_from_spec(spec)
-    module.__package__ = fullname if is_pkg else fullname.rpartition(".")[0]
-    rec.private_modules[fullname] = module
+        spec = importlib.util.spec_from_file_location(
+            fullname,
+            file_path,
+            submodule_search_locations=[os.path.dirname(file_path)] if is_pkg else None,
+        )
+        if spec is None or spec.loader is None:
+            raise ImportError(f"Cannot create spec for isolated module {fullname}")
+        module = importlib.util.module_from_spec(spec)
+        module.__package__ = fullname if is_pkg else fullname.rpartition(".")[0]
+        rec.private_modules[fullname] = module
 
-    # Execute while keeping thread_ctx attached
-    prev_mod = sys.modules.get(fullname)
-    # Temporarily bind only during exec so relative imports inside package resolve cleanly?
-    # Better: use custom loader execution with private_modules fallback via _isolated_import!
-    try:
-        spec.loader.exec_module(module)
-    except Exception:
-        rec.private_modules.pop(fullname, None)
-        if prev_mod is not None:
-            sys.modules[fullname] = prev_mod
-        raise
-    return module
+        # Temporarily bind in sys.modules during exec so dataclasses/typing/namedtuple/sys.modules[__name__] work safely
+        had_prev = fullname in sys.modules
+        prev_mod = sys.modules.get(fullname)
+        sys.modules[fullname] = module
+        try:
+            spec.loader.exec_module(module)
+        except Exception:
+            rec.private_modules.pop(fullname, None)
+            raise
+        finally:
+            if had_prev:
+                sys.modules[fullname] = prev_mod
+            else:
+                sys.modules.pop(fullname, None)
+        return module
 
 
 def _isolated_import(name, globals=None, locals=None, fromlist=(), level=0):
@@ -306,22 +362,23 @@ class _RoutedStream(io.TextIOBase):
     def write(self, s):
         if not s:
             return 0
+        text = s.decode("utf-8", "replace") if isinstance(s, (bytes, bytearray)) else str(s)
         rec = getattr(_thread_ctx, "record", None)
         if rec is not None:
             attr = "line_buf_err" if self._is_error else "line_buf_out"
             buf = getattr(_thread_ctx, attr, "")
-            buf += str(s)
+            buf += text
             while "\n" in buf:
                 line, buf = buf.split("\n", 1)
                 _emit_log(rec.project_id, line.rstrip("\r"), self._is_error)
             setattr(_thread_ctx, attr, buf)
-            return len(s)
+            return len(text)
         try:
             if self._orig is not None:
-                return self._orig.write(s)
+                return self._orig.write(text)
         except Exception:
             pass
-        return len(s)
+        return len(text)
 
     def flush(self):
         rec = getattr(_thread_ctx, "record", None)
@@ -342,6 +399,15 @@ class _RoutedStream(io.TextIOBase):
         return "utf-8"
 
     def isatty(self):
+        return False
+
+    def writable(self):
+        return True
+
+    def readable(self):
+        return False
+
+    def seekable(self):
         return False
 
 
@@ -549,15 +615,19 @@ def _inject_exception(thread_obj, exc_type):
     tid = thread_obj.ident
     if tid is None:
         return False
-    res = ctypes.pythonapi.PyThreadState_SetAsyncExc(
-        ctypes.c_ulong(tid), ctypes.py_object(exc_type)
-    )
-    if res == 0:
+    try:
+        func = ctypes.pythonapi.PyThreadState_SetAsyncExc
+        func.argtypes = [ctypes.c_ulong, ctypes.py_object]
+        func.restype = ctypes.c_int
+        res = func(ctypes.c_ulong(tid), ctypes.py_object(exc_type))
+        if res == 0:
+            return False
+        if res > 1:
+            func(ctypes.c_ulong(tid), ctypes.py_object(None))
+            return False
+        return True
+    except Exception:
         return False
-    if res > 1:
-        ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(tid), None)
-        return False
-    return True
 
 
 def stop_project(project_id):

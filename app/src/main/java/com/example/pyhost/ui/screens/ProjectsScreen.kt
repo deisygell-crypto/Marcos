@@ -66,8 +66,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -409,7 +412,17 @@ fun ProjectsScreen(
             items(filteredProjects, key = { it.id }) { proj ->
                 val runMeta = runningProjects[proj.id]
                 val isRunning = runMeta != null
-                val (fileCount, totalBytes) = remember(proj.id, projects) { onProjectStorage(proj.id) }
+                val storageSummary by produceState(
+                    initialValue = 0 to 0L,
+                    key1 = proj.id,
+                    key2 = projects.size
+                ) {
+                    value = withContext(Dispatchers.IO) {
+                        runCatching { onProjectStorage(proj.id) }.getOrDefault(0 to 0L)
+                    }
+                }
+                val fileCount = storageSummary.first
+                val totalBytes = storageSummary.second
                 val secLabel = runCatching { ProjectSection.valueOf(proj.sectionName).labelAr }.getOrDefault("عام")
                 val activePort = runMeta?.assignedPort?.takeIf { it > 0 } ?: proj.localPort
 

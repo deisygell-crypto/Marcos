@@ -80,7 +80,7 @@ class PyHostViewModel(application: Application) : AndroidViewModel(application) 
     val sshState: StateFlow<SshState> = sshManager.state
     val serviceRunning: StateFlow<Boolean> = PyHostService.isServiceRunning
 
-    private val _deviceMetrics = MutableStateFlow(DeviceTelemetry.snapshot(application))
+    private val _deviceMetrics = MutableStateFlow(DeviceMetrics())
     val deviceMetrics: StateFlow<DeviceMetrics> = _deviceMetrics.asStateFlow()
 
     private val _selectedProjectId = MutableStateFlow<String?>(null)
@@ -109,7 +109,8 @@ class PyHostViewModel(application: Application) : AndroidViewModel(application) 
         }
         viewModelScope.launch {
             while (true) {
-                _deviceMetrics.value = DeviceTelemetry.snapshot(app)
+                val snap = withContext(Dispatchers.IO) { DeviceTelemetry.snapshot(app) }
+                _deviceMetrics.value = snap
                 delay(3000)
             }
         }
@@ -244,7 +245,7 @@ class PyHostViewModel(application: Application) : AndroidViewModel(application) 
         activeUploadJob = viewModelScope.launch {
             val id = UUID.randomUUID().toString()
             val dir = fileStorage.getProjectDir(id)
-            val (rawFileName, _) = fileStorage.queryFileMeta(uri)
+            val (rawFileName, _) = withContext(Dispatchers.IO) { fileStorage.queryFileMeta(uri) }
             val baseName = rawFileName
                 .substringBeforeLast('.')
                 .replace('_', ' ')
@@ -656,7 +657,7 @@ class PyHostViewModel(application: Application) : AndroidViewModel(application) 
     fun deleteVpsServer(server: VpsServerEntity) {
         viewModelScope.launch {
             if (sshState.value.connectedServer?.id == server.id) {
-                sshManager.disconnect()
+                withContext(Dispatchers.IO) { sshManager.disconnect() }
             }
             dao.deleteVpsServer(server)
             postMessage("تم حذف السيرفر «${server.label}»")
@@ -690,8 +691,10 @@ class PyHostViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun disconnectVps() {
-        sshManager.disconnect()
-        postMessage("تم قطع اتصال SSH")
+        viewModelScope.launch(Dispatchers.IO) {
+            sshManager.disconnect()
+            postMessage("تم قطع اتصال SSH")
+        }
     }
 
     fun runSshCommand(cmd: String) {

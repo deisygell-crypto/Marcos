@@ -48,8 +48,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -100,15 +103,29 @@ fun FilesScreen(
 
     val activeProject = projects.firstOrNull { it.id == selectedProjId }
 
-    val files = remember(selectedProjId, currentSubDir, refreshKey, projects) {
-        selectedProjId?.let { onListFiles(it, currentSubDir) } ?: emptyList()
+    val files by produceState(
+        initialValue = emptyList<LocalFileItem>(),
+        key1 = selectedProjId,
+        key2 = currentSubDir,
+        key3 = refreshKey
+    ) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { selectedProjId?.let { onListFiles(it, currentSubDir) } ?: emptyList() }
+                .getOrDefault(emptyList())
+        }
     }
     val filteredFiles = remember(files, searchQuery) {
         if (searchQuery.isBlank()) files
         else files.filter { it.name.contains(searchQuery, ignoreCase = true) }
     }
-    val totalProjectsSize = remember(projects, refreshKey) {
-        projects.sumOf { onProjectStorage(it.id).second }
+    val totalProjectsSize by produceState(
+        initialValue = 0L,
+        key1 = projects.size,
+        key2 = refreshKey
+    ) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { projects.sumOf { onProjectStorage(it.id).second } }.getOrDefault(0L)
+        }
     }
 
     val pickerLauncher = rememberLauncherForActivityResult(

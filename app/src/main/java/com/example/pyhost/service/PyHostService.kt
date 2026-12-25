@@ -12,12 +12,14 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.example.MainActivity
 import com.example.PyHostApplication
 import com.example.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +31,7 @@ import kotlinx.coroutines.launch
 class PyHostService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var observerJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
 
@@ -39,11 +42,15 @@ class PyHostService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val app = application as? PyHostApplication ?: run {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
         when (intent?.action) {
             ACTION_STOP_ALL -> {
-                val app = application as PyHostApplication
                 scope.launch {
-                    app.runtimeManager.stopAllProjects()
+                    runCatching { app.runtimeManager.stopAllProjects() }
                     stopForegroundSafely()
                     stopSelf()
                 }
@@ -55,13 +62,27 @@ class PyHostService : Service() {
                 return START_NOT_STICKY
             }
             else -> {
-                val app = application as PyHostApplication
-                startForegroundWithNotification(app.runtimeManager.runningProjects.value.size)
+                val fgOk = startForegroundWithNotification(app.runtimeManager.runningProjects.value.size)
+                if (!fgOk) {
+                    Log.w("PyHostService", "Unable to enter foreground safely; stopping service to avoid crash.")
+                    _isServiceRunning.value = false
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                _isServiceRunning.value = true
+
+                // Re-apply wake/wifi locks without duplicating collectors
                 scope.launch {
-                    val prefs = app.prefsStore.prefsFlow.first()
-                    acquireLocks(prefs.wakeLockEnabled, prefs.wifiLockEnabled)
-                    app.runtimeManager.runningProjects.collect { running ->
-                        updateNotification(running.size)
+                    runCatching {
+                        val prefs = app.prefsStore.prefsFlow.first()
+                        acquireLocks(prefs.wakeLockEnabled, prefs.wifiLockEnabled)
+                    }
+                }
+                if (observerJob?.isActive != true) {
+                    observerJob = scope.launch {
+                        app.runtimeManager.runningProjects.collect { running ->
+                            updateNotification(running.size)
+                        }
                     }
                 }
             }
@@ -72,23 +93,31 @@ class PyHostService : Service() {
     private fun acquireLocks(enableWake: Boolean, enableWifi: Boolean) {
         releaseLocks()
         if (enableWake) {
-            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
-            wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PyHostVPS::HostWakeLock")?.apply {
-                setReferenceCounted(false)
-                runCatching { acquire(24L * 60L * 60L * 1000L) }
+            runCatching {
+                val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PyHostVPS::HostWakeLock")?.apply {
+                    setReferenceCounted(false)
+                    acquire(24L * 60L * 60L * 1000L)
+                }
+            }.onFailure {
+                Log.w("PyHostService", "WakeLock acquire skipped: ${it.message}")
             }
         }
         if (enableWifi) {
-            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
-            } else {
-                @Suppress("DEPRECATION")
-                WifiManager.WIFI_MODE_FULL_HIGH_PERF
-            }
-            wifiLock = wm?.createWifiLock(mode, "PyHostVPS::HostWifiLock")?.apply {
-                setReferenceCounted(false)
-                runCatching { acquire() }
+            runCatching {
+                val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                } else {
+                    @Suppress("DEPRECATION")
+                    WifiManager.WIFI_MODE_FULL_HIGH_PERF
+                }
+                wifiLock = wm?.createWifiLock(mode, "PyHostVPS::HostWifiLock")?.apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+            }.onFailure {
+                Log.w("PyHostService", "WifiLock acquire skipped: ${it.message}")
             }
         }
     }
@@ -104,22 +133,31 @@ class PyHostService : Service() {
         wifiLock = null
     }
 
-    private fun startForegroundWithNotification(activeCount: Int) {
-        val notification = buildNotification(activeCount)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+    private fun startForegroundWithNotification(activeCount: Int): Boolean {
+        return try {
+            createChannel()
+            val notification = buildNotification(activeCount)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            true
+        } catch (t: Throwable) {
+            Log.e("PyHostService", "startForeground failed safely", t)
+            false
         }
     }
 
     private fun updateNotification(activeCount: Int) {
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-        nm?.notify(NOTIFICATION_ID, buildNotification(activeCount))
+        runCatching {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            nm?.notify(NOTIFICATION_ID, buildNotification(activeCount))
+        }
     }
 
     private fun buildNotification(activeCount: Int): Notification {
@@ -148,7 +186,7 @@ class PyHostService : Service() {
         }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_pyhost)
             .setContentTitle(title)
             .setContentText(body)
             .setContentIntent(openIntent)
@@ -161,28 +199,34 @@ class PyHostService : Service() {
 
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                getString(R.string.notif_channel_name),
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = getString(R.string.notif_channel_desc)
+            runCatching {
+                val channel = NotificationChannel(
+                    CHANNEL_ID,
+                    getString(R.string.notif_channel_name),
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description = getString(R.string.notif_channel_desc)
+                }
+                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                nm?.createNotificationChannel(channel)
             }
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-            nm?.createNotificationChannel(channel)
         }
     }
 
     private fun stopForegroundSafely() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-        } else {
-            @Suppress("DEPRECATION")
-            stopForeground(true)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION")
+                stopForeground(true)
+            }
         }
     }
 
     override fun onDestroy() {
+        observerJob?.cancel()
+        observerJob = null
         releaseLocks()
         _isServiceRunning.value = false
         scope.cancel()
@@ -201,17 +245,29 @@ class PyHostService : Service() {
         private val _isServiceRunning = MutableStateFlow(false)
         val isServiceRunning: StateFlow<Boolean> = _isServiceRunning.asStateFlow()
 
-        fun start(context: Context) {
-            val intent = Intent(context, PyHostService::class.java).setAction(ACTION_START)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+        fun start(context: Context): Boolean {
+            return try {
+                val intent = Intent(context, PyHostService::class.java).setAction(ACTION_START)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+                true
+            } catch (t: Throwable) {
+                Log.w("PyHostService", "Service start blocked safely: ${t.message}")
+                false
             }
         }
 
         fun stop(context: Context) {
-            context.startService(Intent(context, PyHostService::class.java).setAction(ACTION_STOP_SERVICE))
+            runCatching {
+                context.startService(Intent(context, PyHostService::class.java).setAction(ACTION_STOP_SERVICE))
+            }.onFailure {
+                runCatching {
+                    context.stopService(Intent(context, PyHostService::class.java))
+                }
+            }
         }
     }
 }
