@@ -73,7 +73,15 @@ class _ProjectRecord:
     def __init__(self, project_id, project_dir, entry_file, env_dict, args_list, assigned_port=0, section_slot=0):
         self.project_id = project_id
         self.project_dir = _orig_abspath(project_dir)
-        self.current_dir = self.project_dir
+        entry_abs = _orig_abspath(os.path.join(self.project_dir, str(entry_file)))
+        entry_parent = os.path.dirname(entry_abs)
+        root_real = _orig_realpath(self.project_dir)
+        parent_real = _orig_realpath(entry_parent)
+        if parent_real == root_real or parent_real.startswith(root_real + os.sep):
+            self.entry_dir = entry_parent
+        else:
+            self.entry_dir = self.project_dir
+        self.current_dir = self.entry_dir
         self.pkgs_dir = os.path.join(self.project_dir, _PKG_DIR_NAME)
         self.tmp_dir = os.path.join(self.project_dir, _TMP_DIR_NAME)
         self.data_dir = os.path.join(self.project_dir, _DATA_DIR_NAME)
@@ -91,6 +99,13 @@ class _ProjectRecord:
         self.error_count = 0
         self.exit_code = None
         self.private_modules = {}  # module_name -> module object isolated per project
+
+    def search_dirs(self):
+        dirs = []
+        for d in (self.entry_dir, self.current_dir, self.project_dir, self.pkgs_dir):
+            if d and d not in dirs:
+                dirs.append(d)
+        return dirs
 
 
 class _IsolatedEnviron(MutableMapping):
@@ -364,7 +379,7 @@ def _load_private_module(rec, fullname, file_path, is_pkg, globals_ref):
         if "." in fullname:
             parent_name = fullname.rsplit(".", 1)[0]
             if parent_name not in rec.private_modules:
-                p_path, p_is_pkg = _find_in_dir([rec.project_dir, rec.pkgs_dir], parent_name)
+                p_path, p_is_pkg = _find_in_dir(rec.search_dirs(), parent_name)
                 if p_path is not None:
                     _load_private_module(rec, parent_name, p_path, p_is_pkg, globals_ref)
 
@@ -413,6 +428,8 @@ def _isolated_import(name, globals=None, locals=None, fromlist=(), level=0):
             prefix = ".".join(parts[: len(parts) - (level - 1)])
             full_name = f"{prefix}.{name}" if (prefix and name) else (prefix or name)
 
+    s_dirs = rec.search_dirs()
+
     # Check if already cached privately for this project
     if full_name in rec.private_modules:
         mod = rec.private_modules[full_name]
@@ -422,7 +439,7 @@ def _isolated_import(name, globals=None, locals=None, fromlist=(), level=0):
                     continue
                 if not hasattr(mod, item):
                     sub_full = f"{full_name}.{item}"
-                    sub_path, sub_pkg = _find_in_dir([rec.project_dir, rec.pkgs_dir], sub_full)
+                    sub_path, sub_pkg = _find_in_dir(s_dirs, sub_full)
                     if sub_path:
                         sub_mod = _load_private_module(rec, sub_full, sub_path, sub_pkg, globals)
                         setattr(mod, item, sub_mod)
@@ -430,13 +447,13 @@ def _isolated_import(name, globals=None, locals=None, fromlist=(), level=0):
         top = full_name.split(".", 1)[0]
         return rec.private_modules.get(top, mod)
 
-    # Check if exists inside THIS project's folder or private .pyhost_pkgs/
+    # Check if exists inside THIS project's entry dir, project root, or private .pyhost_pkgs/
     top_name = full_name.split(".", 1)[0]
-    top_path, top_is_pkg = _find_in_dir([rec.project_dir, rec.pkgs_dir], top_name)
+    top_path, top_is_pkg = _find_in_dir(s_dirs, top_name)
     if top_path is not None:
         top_mod = _load_private_module(rec, top_name, top_path, top_is_pkg, globals)
         if full_name != top_name:
-            target_path, target_is_pkg = _find_in_dir([rec.project_dir, rec.pkgs_dir], full_name)
+            target_path, target_is_pkg = _find_in_dir(s_dirs, full_name)
             if target_path is None:
                 raise ModuleNotFoundError(f"No module named '{full_name}'", name=full_name)
             # Load intermediate packages
@@ -445,7 +462,7 @@ def _isolated_import(name, globals=None, locals=None, fromlist=(), level=0):
             cur_mod = top_mod
             for p in parts[1:]:
                 nxt = f"{cur_name}.{p}"
-                n_path, n_is_pkg = _find_in_dir([rec.project_dir, rec.pkgs_dir], nxt)
+                n_path, n_is_pkg = _find_in_dir(s_dirs, nxt)
                 if n_path is None:
                     raise ModuleNotFoundError(f"No module named '{nxt}'", name=nxt)
                 nxt_mod = _load_private_module(rec, nxt, n_path, n_is_pkg, globals)
@@ -462,7 +479,7 @@ def _isolated_import(name, globals=None, locals=None, fromlist=(), level=0):
                     continue
                 if not hasattr(target_mod, item):
                     sub_full = f"{full_name}.{item}"
-                    sub_path, sub_pkg = _find_in_dir([rec.project_dir, rec.pkgs_dir], sub_full)
+                    sub_path, sub_pkg = _find_in_dir(s_dirs, sub_full)
                     if sub_path:
                         sub_mod = _load_private_module(rec, sub_full, sub_path, sub_pkg, globals)
                         setattr(target_mod, item, sub_mod)
@@ -962,6 +979,13 @@ def start_project(project_id, project_dir, entry_file, args_json="[]", env_json=
         dotenv_vars, dotenv_err = _parse_dotenv(proj_abs)
         if dotenv_err:
             _emit_log(pid, f"تحذير أثناء قراءة ملف .env: {dotenv_err}", True)
+        entry_abs_for_env = _orig_abspath(os.path.join(proj_abs, str(entry_file)))
+        entry_parent_for_env = os.path.dirname(entry_abs_for_env)
+        if entry_parent_for_env != proj_abs:
+            sub_env, sub_env_err = _parse_dotenv(entry_parent_for_env)
+            if sub_env_err:
+                _emit_log(pid, f"تحذير أثناء قراءة .env الفرعي: {sub_env_err}", True)
+            dotenv_vars.update(sub_env)
 
         pkgs_dir = os.path.join(proj_abs, _PKG_DIR_NAME)
         tmp_dir = os.path.join(proj_abs, _TMP_DIR_NAME)

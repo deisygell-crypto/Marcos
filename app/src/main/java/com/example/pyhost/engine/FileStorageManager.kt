@@ -383,7 +383,9 @@ class FileStorageManager(private val context: Context) {
     private fun flattenSingleRootIfNeeded(projectDir: File) {
         runCatching {
             val entries = projectDir.listFiles()?.filter {
-                !it.name.endsWith(".zip", ignoreCase = true) && it.name != ".pyhost_pkgs" && it.name != "__MACOSX"
+                !it.name.endsWith(".zip", ignoreCase = true) &&
+                    !it.name.startsWith(".pyhost_") &&
+                    it.name != "__MACOSX"
             } ?: return
             if (entries.size == 1 && entries[0].isDirectory) {
                 val wrapper = entries[0]
