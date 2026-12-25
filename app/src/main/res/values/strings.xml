@@ -1,74 +1,34 @@
 <resources>
-    <string name="app_name">SM27</string>
+    <string name="app_name">PyHost VPS</string>
 
     <!-- Navigation -->
-    <string name="nav_hub">النادي</string>
-    <string name="nav_tactics">التكتيك</string>
-    <string name="nav_market">السوق</string>
-    <string name="nav_league">الدوري</string>
-    <string name="nav_career">المسيرة</string>
+    <string name="nav_dashboard">الرئيسية</string>
+    <string name="nav_projects">المشاريع</string>
+    <string name="nav_files">الملفات</string>
+    <string name="nav_vps">السيرفرات</string>
+    <string name="nav_system">النظام</string>
 
-    <!-- Club Selection -->
-    <string name="select_club_title">SM27</string>
-    <string name="select_club_subtitle">إصدار الموسم 2026/27 • اختر ناديك وابدأ المجد</string>
-    <string name="manager_name_label">اسم المدرب</string>
-    <string name="manager_name_default">المدرب</string>
-    <string name="start_career_cta">ابدأ المسيرة التدريبية</string>
+    <!-- Common -->
+    <string name="action_start">تشغيل</string>
+    <string name="action_stop">إيقاف</string>
+    <string name="action_restart">إعادة تشغيل</string>
+    <string name="action_delete">حذف</string>
+    <string name="action_save">حفظ</string>
+    <string name="action_cancel">إلغاء</string>
+    <string name="action_confirm">تأكيد</string>
+    <string name="action_upload">رفع ملفات</string>
+    <string name="action_close">إغلاق</string>
+    <string name="action_copy">نسخ</string>
+    <string name="action_refresh">تحديث</string>
+    <string name="action_open">فتح</string>
+    <string name="action_create">إنشاء</string>
+    <string name="action_connect">اتصال</string>
+    <string name="action_disconnect">قطع الاتصال</string>
 
-    <!-- Hub -->
-    <string name="hub_play_match">العب المباراة</string>
-    <string name="hub_next_match">المباراة القادمة</string>
-    <string name="hub_budget">الميزانية</string>
-    <string name="hub_chemistry">التناغم</string>
-    <string name="hub_morale">الروح</string>
-    <string name="hub_season_end">انتهى الموسم! ابدأ موسماً جديداً</string>
-    <string name="hub_new_season">موسم جديد 2027/28</string>
-    <string name="hub_mini_table">ترتيب الدوري</string>
-    <string name="hub_form">آخر النتائج</string>
-
-    <!-- Tactics -->
-    <string name="tactics_title">التكتيك والتشكيلة</string>
-    <string name="tactics_formation">الخطة</string>
-    <string name="tactics_swap_hint">اضغط على لاعبين للتبديل بين التشكيلة الأساسية والاحتياط</string>
-    <string name="tactics_bench">دكة البدلاء</string>
-    <string name="tactics_attack">الهجوم</string>
-    <string name="tactics_midfield">الوسط</string>
-    <string name="tactics_defense">الدفاع</string>
-
-    <!-- Transfers & Finance -->
-    <string name="market_title">الانتقالات والمالية</string>
-    <string name="market_tab_buy">شراء لاعبين</string>
-    <string name="market_tab_sell">قائمتي والبيع</string>
-    <string name="market_tab_club">تطوير النادي</string>
-    <string name="market_search_hint">ابحث باسم اللاعب أو النادي…</string>
-    <string name="market_buy">شراء</string>
-    <string name="market_sell">بيع</string>
-    <string name="market_upgrade">تطوير</string>
-    <string name="market_max_level">المستوى الأقصى</string>
-
-    <!-- League -->
-    <string name="league_title">دوري SM27 الممتاز</string>
-    <string name="league_tab_table">الترتيب</string>
-    <string name="league_tab_fixtures">المباريات</string>
-    <string name="league_tab_scorers">الهدافون</string>
-
-    <!-- Live Match -->
-    <string name="match_kickoff">انطلاق</string>
-    <string name="match_pause">إيقاف</string>
-    <string name="match_resume">متابعة</string>
-    <string name="match_subs">تبديلات</string>
-    <string name="match_tactics">تكتيك</string>
-    <string name="match_stats">إحصائيات</string>
-    <string name="match_commentary">التعليق</string>
-    <string name="match_full_time">نهاية المباراة</string>
-    <string name="match_finish">العودة إلى النادي</string>
-    <string name="match_goal_banner">هدف!</string>
-
-    <!-- Career -->
-    <string name="career_title">إعدادات المسيرة</string>
-    <string name="career_new_game">بدء مسيرة جديدة (تغيير النادي)</string>
-    <string name="career_reset_confirm_title">تأكيد إعادة الضبط</string>
-    <string name="career_reset_confirm_body">سيتم مسح المسيرة الحالية والبدء من اختيار النادي من جديد. هل أنت متأكد؟</string>
-    <string name="career_cancel">إلغاء</string>
-    <string name="career_confirm">تأكيد</string>
+    <!-- Foreground Service Notification -->
+    <string name="notif_channel_name">خدمة استضافة بايثون الدائمة</string>
+    <string name="notif_channel_desc">إشعار مستمر للحفاظ على عمل ملفات بايثون وجلسات VPS في الخلفية</string>
+    <string name="notif_title_active">خادم بايثون قيد التشغيل</string>
+    <string name="notif_title_idle">خادم بايثون جاهز للعمل</string>
+    <string name="notif_stop_all">إيقاف الكل</string>
 </resources>

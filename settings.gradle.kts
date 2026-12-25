@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "SM27"
+rootProject.name = "PyHost VPS"
 
 include(":app")
