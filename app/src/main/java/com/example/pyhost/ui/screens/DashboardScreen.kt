@@ -233,9 +233,9 @@ fun DashboardScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 MetricTile(
-                    title = "المشاريع",
-                    value = "${projects.size}",
-                    sub = "${activeProjects.size} يعمل الآن",
+                    title = "الأقسام",
+                    value = "${projects.size} / ${com.example.pyhost.data.HostingLimits.MAX_ISOLATED_SLOTS}",
+                    sub = "${activeProjects.size} يعمل معزولاً",
                     accent = ServerEmeraldBright,
                     modifier = Modifier.weight(1f)
                 )
@@ -450,11 +450,18 @@ fun DashboardScreen(
                                     isError = !isRunning && proj.status == "ERROR"
                                 )
                             }
-                            LtrText(
-                                text = proj.entryFile,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                LtrText(
+                                    text = proj.displaySectionId,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                LtrText(
+                                    text = proj.entryFile,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedButton(

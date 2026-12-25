@@ -27,6 +27,15 @@ import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.NetworkCheck
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,6 +45,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,27 +54,38 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.pyhost.data.UserPrefs
 import com.example.pyhost.engine.PythonRuntimeInfo
+import com.example.pyhost.engine.TelegramConnectionTestResult
 import com.example.pyhost.ui.components.LtrText
 import com.example.pyhost.ui.components.RackCard
 import com.example.pyhost.ui.components.SectionHeader
 import com.example.pyhost.ui.components.TerminalBox
+import com.example.ui.theme.CriticalCrimson
+import com.example.ui.theme.MonoCodeFamily
+import com.example.ui.theme.ServerEmeraldBright
 import com.example.ui.theme.TerminalOk
+import com.example.ui.theme.WarnAmberBright
 
 @Composable
 fun SystemGuideScreen(
     prefs: UserPrefs,
     runtimeInfo: PythonRuntimeInfo,
+    tgTestResult: TelegramConnectionTestResult?,
+    isTestingTg: Boolean,
     onSetDarkTheme: (Boolean) -> Unit,
     onSetWakeLock: (Boolean) -> Unit,
     onSetWifiLock: (Boolean) -> Unit,
     onSetAutoBoot: (Boolean) -> Unit,
     onSetKeepScreenOn: (Boolean) -> Unit,
     onSetTerminalFontSize: (Int) -> Unit,
+    onSaveNetworkBypass: (Boolean, String, String, Boolean) -> Unit,
+    onTestTelegramConnection: (Boolean, String, String, Boolean) -> Unit,
     onRefreshRuntime: () -> Unit,
     onClearAuditLogs: () -> Unit,
     onNotify: (String) -> Unit,
@@ -73,6 +94,23 @@ fun SystemGuideScreen(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var pkgSearch by remember { mutableStateOf("") }
+
+    var forceIpv4Input by remember(prefs.forceIpv4) { mutableStateOf(prefs.forceIpv4) }
+    var proxyEnabledInput by remember(prefs.proxyEnabled) { mutableStateOf(prefs.proxyEnabled) }
+    var proxyUrlInput by remember(prefs.proxyUrl) { mutableStateOf(prefs.proxyUrl) }
+    var tgBaseInput by remember(prefs.telegramApiBaseUrl) { mutableStateOf(prefs.telegramApiBaseUrl) }
+
+    val cfWorkerSnippet = remember {
+        """
+export default {
+  async fetch(req) {
+    const u = new URL(req.url);
+    u.hostname = "api.telegram.org";
+    return fetch(new Request(u, req));
+  }
+};
+        """.trimIndent()
+    }
 
     val filteredPkgs = remember(runtimeInfo.packages, pkgSearch) {
         if (pkgSearch.isBlank()) runtimeInfo.packages
@@ -84,6 +122,169 @@ fun SystemGuideScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item {
+            SectionHeader(
+                title = "تجاوز حظر تليجرام (العراق والشبكات المحجوبة)",
+                icon = Icons.Outlined.Public,
+                subtitle = "تُطبّق تلقائياً على جميع الأقسام الـ15 وأي بوت ترفعه دون تعديل الكود"
+            )
+        }
+
+        item {
+            RackCard(borderColor = WarnAmberBright.copy(alpha = 0.55f)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "تنبيه مهم حول بروكسي تليجرام الداخلي (MTProto)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = WarnAmberBright
+                    )
+                    Text(
+                        text = "بروكسي تليجرام داخل التطبيق (tg://proxy) يعمل فقط للمراسلة داخل تطبيق تليجرام ولا يعمل مع بوتات API. لتشغيل بوتاتك في العراق بدون مشاكل استخدم أحد الحلول التالية:\n" +
+                            "1) رابط وسيط Cloudflare Worker مجاني وبدون VPN (الأفضل والأسرع).\n" +
+                            "2) بروكسي HTTP أو SOCKS5 (مثل socks5h:// أو http://) — مدمج مع مكتبة PySocks.\n" +
+                            "3) تشغيل VPN على الهاتف أو رفع البوت على سيرفر VPS خارجي من تبويب «السيرفرات».",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingSwitchRow(
+                        title = "إجبار الاتصال عبر IPv4",
+                        subtitle = "يعالج خطأ Errno 101: Network is unreachable على شبكات الواي فاي في أندرويد",
+                        checked = forceIpv4Input,
+                        onCheckedChange = { forceIpv4Input = it },
+                        testTag = "setting_force_ipv4"
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingSwitchRow(
+                        title = "تفعيل بروكسي عام لجميع البوتات (HTTP / SOCKS5)",
+                        subtitle = "يُحقن تلقائياً داخل كل بوت ما لم يحدد بروكسي خاص في ملف .env",
+                        checked = proxyEnabledInput,
+                        onCheckedChange = { proxyEnabledInput = it },
+                        testTag = "setting_proxy_enabled"
+                    )
+                    if (proxyEnabledInput) {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            OutlinedTextField(
+                                value = proxyUrlInput,
+                                onValueChange = { proxyUrlInput = it },
+                                label = { Text("Proxy URL (http:// or socks5h://)") },
+                                placeholder = { Text("socks5h://127.0.0.1:1080") },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoCodeFamily),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("setting_proxy_url")
+                            )
+                        }
+                    }
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        OutlinedTextField(
+                            value = tgBaseInput,
+                            onValueChange = { tgBaseInput = it },
+                            label = { Text("Cloudflare Worker / Telegram API Base URL") },
+                            placeholder = { Text("https://tg-proxy.yourname.workers.dev") },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoCodeFamily),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("setting_tg_api_base")
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                onSaveNetworkBypass(
+                                    proxyEnabledInput,
+                                    proxyUrlInput,
+                                    tgBaseInput,
+                                    forceIpv4Input
+                                )
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = ServerEmeraldBright),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("save_network_bypass_btn")
+                        ) {
+                            Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("حفظ وتطبيق")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                onTestTelegramConnection(
+                                    proxyEnabledInput,
+                                    proxyUrlInput,
+                                    tgBaseInput,
+                                    forceIpv4Input
+                                )
+                            },
+                            enabled = !isTestingTg,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("test_tg_conn_btn")
+                        ) {
+                            if (isTestingTg) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.Outlined.NetworkCheck, contentDescription = null, modifier = Modifier.size(18.dp))
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("اختبار الاتصال")
+                        }
+                    }
+                    if (tgTestResult != null) {
+                        RackCard(
+                            borderColor = (if (tgTestResult.ok) ServerEmeraldBright else CriticalCrimson).copy(alpha = 0.6f)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (tgTestResult.ok) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline,
+                                    contentDescription = null,
+                                    tint = if (tgTestResult.ok) ServerEmeraldBright else CriticalCrimson,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = tgTestResult.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (tgTestResult.ok) ServerEmeraldBright else CriticalCrimson
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = "كود وسيط Cloudflare Worker المجاني (أنشئ Worker على dash.cloudflare.com والصق هذا الكود ثم ضع رابطه بالأعلى):",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TerminalBox {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            LtrText(
+                                text = cfWorkerSnippet,
+                                color = TerminalOk,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(onClick = {
+                                clipboard.setText(AnnotatedString(cfWorkerSnippet))
+                                onNotify("تم نسخ كود Cloudflare Worker")
+                            }) {
+                                Icon(Icons.Outlined.ContentCopy, contentDescription = "نسخ كود Worker", tint = TerminalOk)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             SectionHeader(
                 title = "إعدادات النظام والدليل الواضح",

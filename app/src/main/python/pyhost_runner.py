@@ -14,6 +14,7 @@ import re
 import runpy
 import shutil
 import socket
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -21,11 +22,15 @@ import time
 import traceback
 import urllib.error
 import urllib.request
+import weakref
 import zipfile
 from datetime import datetime
 
 _MAX_LOG_BYTES = 2 * 1024 * 1024  # 2 MB auto-rotation per project
+_MAX_CONCURRENT_PROJECTS = 15
 _PKG_DIR_NAME = ".pyhost_pkgs"
+_TMP_DIR_NAME = ".pyhost_tmp"
+_DATA_DIR_NAME = ".pyhost_data"
 _MANIFEST_NAME = "pyhost_manifest.json"
 
 _thread_ctx = threading.local()
@@ -39,22 +44,48 @@ _orig_stdout = sys.stdout
 _orig_stderr = sys.stderr
 _orig_environ = dict(os.environ)
 _orig_getcwd = os.getcwd
+_orig_chdir = os.chdir
+_orig_abspath = os.path.abspath
+_orig_realpath = os.path.realpath
+_orig_open = builtins.open
+_orig_io_open = io.open
+_orig_sqlite_connect = sqlite3.connect
 _orig_argv = list(sys.argv)
 _orig_import = builtins.__import__
+_orig_thread_start = threading.Thread.start
+_orig_listdir = os.listdir
+_orig_scandir = os.scandir
+_orig_mkdir = os.mkdir
+_orig_makedirs = os.makedirs
+_orig_remove = os.remove
+_orig_unlink = os.unlink
+_orig_rmdir = os.rmdir
+_orig_stat = os.stat
+_orig_lstat = os.lstat
+_orig_rename = os.rename
+_orig_replace = os.replace
+_orig_chmod = os.chmod
+_orig_utime = os.utime
 _isolation_installed = False
 
 
 class _ProjectRecord:
-    def __init__(self, project_id, project_dir, entry_file, env_dict, args_list, assigned_port=0):
+    def __init__(self, project_id, project_dir, entry_file, env_dict, args_list, assigned_port=0, section_slot=0):
         self.project_id = project_id
-        self.project_dir = os.path.abspath(project_dir)
+        self.project_dir = _orig_abspath(project_dir)
+        self.current_dir = self.project_dir
         self.pkgs_dir = os.path.join(self.project_dir, _PKG_DIR_NAME)
+        self.tmp_dir = os.path.join(self.project_dir, _TMP_DIR_NAME)
+        self.data_dir = os.path.join(self.project_dir, _DATA_DIR_NAME)
         self.entry_file = entry_file
         self.env_dict = dict(env_dict)
         self.args_list = list(args_list)
         self.assigned_port = int(assigned_port or 0)
+        self.section_slot = int(section_slot or 0)
+        self.section_id = f"SEC-{self.section_slot:02d}" if self.section_slot > 0 else "SEC-AUTO"
         self.stop_event = threading.Event()
         self.thread = None
+        self.child_threads = weakref.WeakSet()
         self.started_at = time.time()
         self.line_count = 0
         self.error_count = 0
@@ -165,11 +196,147 @@ class _IsolatedArgv(list):
         return repr(self._current())
 
 
+def _resolve_project_path(path, allow_none=False):
+    rec = getattr(_thread_ctx, "record", None)
+    if rec is None:
+        return path
+    if path is None:
+        return rec.current_dir if allow_none else None
+    if isinstance(path, int):
+        return path
+    raw = os.fspath(path)
+    if isinstance(raw, (bytes, bytearray)):
+        if os.path.isabs(raw):
+            return raw
+        return os.path.join(os.fsencode(rec.current_dir), raw)
+    if isinstance(raw, str):
+        if os.path.isabs(raw):
+            return raw
+        return os.path.join(rec.current_dir, raw)
+    return path
+
+
 def _isolated_getcwd():
     rec = getattr(_thread_ctx, "record", None)
-    if rec is not None and os.path.isdir(rec.project_dir):
-        return rec.project_dir
+    if rec is not None and os.path.isdir(rec.current_dir):
+        return rec.current_dir
     return _orig_getcwd()
+
+
+def _isolated_chdir(path):
+    rec = getattr(_thread_ctx, "record", None)
+    if rec is None:
+        return _orig_chdir(path)
+    resolved = _orig_abspath(_resolve_project_path(path))
+    if isinstance(resolved, (bytes, bytearray)):
+        resolved = os.fsdecode(resolved)
+    root_real = _orig_realpath(rec.project_dir)
+    target_real = _orig_realpath(resolved)
+    if target_real != root_real and not target_real.startswith(root_real + os.sep):
+        raise PermissionError(f"ممنوع الخروج من القسم المعزول ({rec.section_id}): {path}")
+    if not os.path.isdir(resolved):
+        raise FileNotFoundError(f"المجلد غير موجود: {path}")
+    rec.current_dir = resolved
+
+
+def _isolated_abspath(path):
+    rec = getattr(_thread_ctx, "record", None)
+    if rec is None:
+        return _orig_abspath(path)
+    return _orig_abspath(_resolve_project_path(path))
+
+
+def _isolated_realpath(path, *, strict=False):
+    rec = getattr(_thread_ctx, "record", None)
+    if rec is None:
+        return _orig_realpath(path, strict=strict)
+    return _orig_realpath(_resolve_project_path(path), strict=strict)
+
+
+def _isolated_open(file, *args, **kwargs):
+    rec = getattr(_thread_ctx, "record", None)
+    if rec is None or isinstance(file, int):
+        return _orig_open(file, *args, **kwargs)
+    return _orig_open(_resolve_project_path(file), *args, **kwargs)
+
+
+def _isolated_io_open(file, *args, **kwargs):
+    rec = getattr(_thread_ctx, "record", None)
+    if rec is None or isinstance(file, int):
+        return _orig_io_open(file, *args, **kwargs)
+    return _orig_io_open(_resolve_project_path(file), *args, **kwargs)
+
+
+def _isolated_sqlite_connect(database, *args, **kwargs):
+    rec = getattr(_thread_ctx, "record", None)
+    if rec is None:
+        return _orig_sqlite_connect(database, *args, **kwargs)
+    try:
+        db_raw = os.fspath(database)
+    except TypeError:
+        return _orig_sqlite_connect(database, *args, **kwargs)
+    if isinstance(db_raw, str):
+        stripped = db_raw.strip()
+        if not stripped or stripped == ":memory:" or stripped.startswith("file:") and "mode=memory" in stripped:
+            return _orig_sqlite_connect(database, *args, **kwargs)
+        if not stripped.startswith("file:") and not os.path.isabs(stripped):
+            return _orig_sqlite_connect(os.path.join(rec.current_dir, stripped), *args, **kwargs)
+    elif isinstance(db_raw, (bytes, bytearray)):
+        if db_raw and db_raw != b":memory:" and not os.path.isabs(db_raw):
+            return _orig_sqlite_connect(os.path.join(os.fsencode(rec.current_dir), db_raw), *args, **kwargs)
+    return _orig_sqlite_connect(database, *args, **kwargs)
+
+
+def _make_single_path_wrapper(orig_fn, allow_none=False, supports_dir_fd=True):
+    def _wrapped(path=None if allow_none else ..., *args, **kwargs):
+        rec = getattr(_thread_ctx, "record", None)
+        if rec is None or isinstance(path, int) or (supports_dir_fd and kwargs.get("dir_fd") is not None):
+            if allow_none and path is None:
+                return orig_fn(*args, **kwargs)
+            return orig_fn(path, *args, **kwargs)
+        resolved = _resolve_project_path(path, allow_none=allow_none)
+        return orig_fn(resolved, *args, **kwargs)
+    return _wrapped
+
+
+def _make_two_path_wrapper(orig_fn):
+    def _wrapped(src, dst, *args, **kwargs):
+        rec = getattr(_thread_ctx, "record", None)
+        if rec is None:
+            return orig_fn(src, dst, *args, **kwargs)
+        r_src = src if (isinstance(src, int) or kwargs.get("src_dir_fd") is not None) else _resolve_project_path(src)
+        r_dst = dst if (isinstance(dst, int) or kwargs.get("dst_dir_fd") is not None) else _resolve_project_path(dst)
+        return orig_fn(r_src, r_dst, *args, **kwargs)
+    return _wrapped
+
+
+def _isolated_thread_start(self):
+    rec = getattr(_thread_ctx, "record", None)
+    if rec is not None and not getattr(self, "_pyhost_wrapped", False):
+        self._pyhost_wrapped = True
+        orig_run = self.run
+
+        def _scoped_run(*a, **kw):
+            _thread_ctx.record = rec
+            _thread_ctx.line_buf_out = ""
+            _thread_ctx.line_buf_err = ""
+            try:
+                return orig_run(*a, **kw)
+            finally:
+                try:
+                    sys.stdout.flush()
+                    sys.stderr.flush()
+                except Exception:
+                    pass
+                _thread_ctx.record = None
+
+        self.run = _scoped_run
+        try:
+            self.daemon = True
+            rec.child_threads.add(self)
+        except Exception:
+            pass
+    return _orig_thread_start(self)
 
 
 def _find_in_dir(search_dirs, fullname):
@@ -333,7 +500,7 @@ def _emit_log(project_id, text, is_error=False):
                     except OSError:
                         pass
                 prefix = "[ERR]" if is_error else "[OUT]"
-                with open(log_path, "a", encoding="utf-8", errors="replace") as f:
+                with _orig_open(log_path, "a", encoding="utf-8", errors="replace") as f:
                     f.write(f"{ts} {prefix} {text}\n")
             except Exception:
                 pass
@@ -415,13 +582,33 @@ def init_engine(log_dir, callback):
     global _log_dir, _callback, _isolation_installed
     with _lock:
         _log_dir = str(log_dir)
-        os.makedirs(_log_dir, exist_ok=True)
+        _orig_makedirs(_log_dir, exist_ok=True)
         _callback = callback
         if not _isolation_installed:
             sys.stdout = _RoutedStream(_orig_stdout, False)
             sys.stderr = _RoutedStream(_orig_stderr, True)
             os.environ = _IsolatedEnviron(_orig_environ)
             os.getcwd = _isolated_getcwd
+            os.chdir = _isolated_chdir
+            os.path.abspath = _isolated_abspath
+            os.path.realpath = _isolated_realpath
+            builtins.open = _isolated_open
+            io.open = _isolated_io_open
+            sqlite3.connect = _isolated_sqlite_connect
+            os.listdir = _make_single_path_wrapper(_orig_listdir, allow_none=True)
+            os.scandir = _make_single_path_wrapper(_orig_scandir, allow_none=True)
+            os.mkdir = _make_single_path_wrapper(_orig_mkdir)
+            os.makedirs = _make_single_path_wrapper(_orig_makedirs, supports_dir_fd=False)
+            os.remove = _make_single_path_wrapper(_orig_remove)
+            os.unlink = _make_single_path_wrapper(_orig_unlink)
+            os.rmdir = _make_single_path_wrapper(_orig_rmdir)
+            os.stat = _make_single_path_wrapper(_orig_stat)
+            os.lstat = _make_single_path_wrapper(_orig_lstat)
+            os.rename = _make_two_path_wrapper(_orig_rename)
+            os.replace = _make_two_path_wrapper(_orig_replace)
+            os.chmod = _make_single_path_wrapper(_orig_chmod)
+            os.utime = _make_single_path_wrapper(_orig_utime)
+            threading.Thread.start = _isolated_thread_start
             sys.argv = _IsolatedArgv(_orig_argv)
             builtins.__import__ = _isolated_import
             builtins.pyhost_get_stop_event = lambda: (
@@ -430,7 +617,176 @@ def init_engine(log_dir, callback):
                 else threading.Event()
             )
             _isolation_installed = True
+    _install_network_hooks()
     return get_runtime_info_json()
+
+
+_global_force_ipv4 = True
+_global_proxy_url = ""
+_global_tg_api_base = ""
+_net_hooks_installed = False
+_orig_urllib3_gai_family = None
+_orig_requests_session_request = None
+_orig_urllib_urlopen = urllib.request.urlopen
+
+
+def _rewrite_tg_url(url, api_base):
+    if not api_base or not isinstance(url, str):
+        return url
+    base = api_base.rstrip("/")
+    if url.startswith("https://api.telegram.org"):
+        return base + url[len("https://api.telegram.org"):]
+    if url.startswith("http://api.telegram.org"):
+        return base + url[len("http://api.telegram.org"):]
+    return url
+
+
+def _install_network_hooks():
+    global _net_hooks_installed, _orig_urllib3_gai_family, _orig_requests_session_request
+    try:
+        import urllib3.util.connection as urllib3_cn
+        if _orig_urllib3_gai_family is None:
+            _orig_urllib3_gai_family = urllib3_cn.allowed_gai_family
+
+        def _gai_selector():
+            if _global_force_ipv4:
+                return socket.AF_INET
+            return _orig_urllib3_gai_family()
+
+        urllib3_cn.allowed_gai_family = _gai_selector
+    except Exception:
+        pass
+
+    if _net_hooks_installed:
+        return
+
+    try:
+        import requests
+        if _orig_requests_session_request is None:
+            _orig_requests_session_request = requests.Session.request
+
+        def _patched_session_request(self, method, url, *args, **kwargs):
+            rec = getattr(_thread_ctx, "record", None)
+            if rec is not None:
+                api_base = (rec.env_dict.get("TELEGRAM_API_BASE") or _global_tg_api_base).strip()
+                if api_base:
+                    url = _rewrite_tg_url(url, api_base)
+                proxy = (
+                    rec.env_dict.get("BOT_PROXY")
+                    or rec.env_dict.get("HTTPS_PROXY")
+                    or rec.env_dict.get("HTTP_PROXY")
+                    or _global_proxy_url
+                ).strip()
+                if proxy and not kwargs.get("proxies") and not getattr(self, "proxies", None):
+                    kwargs["proxies"] = {"http": proxy, "https": proxy}
+            else:
+                if _global_tg_api_base:
+                    url = _rewrite_tg_url(url, _global_tg_api_base)
+            return _orig_requests_session_request(self, method, url, *args, **kwargs)
+
+        requests.Session.request = _patched_session_request
+    except Exception:
+        pass
+
+    try:
+        def _patched_urlopen(url, *args, **kwargs):
+            rec = getattr(_thread_ctx, "record", None)
+            api_base = ((rec.env_dict.get("TELEGRAM_API_BASE") if rec is not None else "") or _global_tg_api_base).strip()
+            if api_base:
+                if isinstance(url, str):
+                    url = _rewrite_tg_url(url, api_base)
+                elif isinstance(url, urllib.request.Request):
+                    new_u = _rewrite_tg_url(url.full_url, api_base)
+                    if new_u != url.full_url:
+                        url.full_url = new_u
+            return _orig_urllib_urlopen(url, *args, **kwargs)
+
+        urllib.request.urlopen = _patched_urlopen
+    except Exception:
+        pass
+
+    _net_hooks_installed = True
+
+
+def set_network_config(proxy_url="", tg_api_base="", force_ipv4=True):
+    global _global_proxy_url, _global_tg_api_base, _global_force_ipv4
+    with _lock:
+        _global_proxy_url = str(proxy_url or "").strip()
+        _global_tg_api_base = str(tg_api_base or "").strip().rstrip("/")
+        _global_force_ipv4 = bool(force_ipv4)
+    _install_network_hooks()
+    return json.dumps({
+        "ok": True,
+        "proxySet": bool(_global_proxy_url),
+        "apiBaseSet": bool(_global_tg_api_base),
+        "forceIpv4": _global_force_ipv4,
+    })
+
+
+def test_telegram_connection_json(proxy_url="", tg_api_base="", force_ipv4=True):
+    import requests
+    p = str(proxy_url or "").strip()
+    base = str(tg_api_base or "").strip().rstrip("/") or "https://api.telegram.org"
+    if not base.startswith("http://") and not base.startswith("https://"):
+        base = "https://" + base
+    target = f"{base}/bot000000:pyhost_ping/getMe"
+    proxies = {"http": p, "https": p} if p else None
+    mode = (
+        "وسيط + بروكسي" if (p and base != "https://api.telegram.org")
+        else ("وسيط Cloudflare/API" if base != "https://api.telegram.org"
+              else ("بروكسي " + p.split("://", 1)[0].upper() if p else "اتصال مباشر"))
+    )
+
+    prev_ipv4 = _global_force_ipv4
+    try:
+        set_network_config(_global_proxy_url, _global_tg_api_base, bool(force_ipv4))
+        t0 = time.monotonic()
+        # Use original request method so test strictly checks supplied params
+        sess = requests.Session()
+        req_fn = _orig_requests_session_request or requests.Session.request
+        resp = req_fn(sess, "GET", target, proxies=proxies, timeout=12, allow_redirects=True)
+        latency_ms = int((time.monotonic() - t0) * 1000)
+        code = resp.status_code
+        if code in (200, 401, 404):
+            return json.dumps({
+                "ok": True,
+                "statusCode": code,
+                "latencyMs": latency_ms,
+                "targetUrl": base,
+                "mode": mode,
+                "message": f"تم الوصول إلى خوادم تليجرام بنجاح ({mode}) • زمن الاستجابة: {latency_ms} ms",
+            })
+        return json.dumps({
+            "ok": False,
+            "statusCode": code,
+            "latencyMs": latency_ms,
+            "targetUrl": base,
+            "mode": mode,
+            "message": f"استجاب الوسيط بحالة HTTP {code} ({latency_ms} ms) — تحقق من رابط الوسيط أو البروكسي.",
+        })
+    except Exception as exc:
+        err_txt = str(exc)
+        low = err_txt.lower()
+        if "socks" in low and ("missing" in low or "dependencies" in low):
+            msg = "دعم SOCKS غير متوفر في هذه النسخة — استخدم رابط Cloudflare Worker أو بروكسي http://."
+        elif "101" in err_txt or "network is unreachable" in low:
+            msg = "الشبكة غير متاحة أو محجوبة (Errno 101) — استخدم رابط Cloudflare Worker مجاني أو بروكسي HTTP/SOCKS5 أو فعّل VPN."
+        elif "timed out" in low or "timeout" in low:
+            msg = "انتهت مهلة الاتصال — تليجرام محظور على هذه الشبكة أو البروكسي بطيء/مغلق."
+        elif "connection refused" in low or "proxyerror" in low:
+            msg = f"تعذّر الاتصال بالبروكسي ({p or base}) — تحقق من العنوان والمنفذ."
+        else:
+            msg = f"فشل الاتصال: {err_txt[:180]}"
+        return json.dumps({
+            "ok": False,
+            "statusCode": 0,
+            "latencyMs": 0,
+            "targetUrl": base,
+            "mode": mode,
+            "message": msg,
+        })
+    finally:
+        set_network_config(_global_proxy_url, _global_tg_api_base, prev_ipv4)
 
 
 def _parse_dotenv(project_dir):
@@ -438,7 +794,7 @@ def _parse_dotenv(project_dir):
     dotenv_path = os.path.join(project_dir, ".env")
     if os.path.isfile(dotenv_path):
         try:
-            with open(dotenv_path, "r", encoding="utf-8", errors="replace") as f:
+            with _orig_open(dotenv_path, "r", encoding="utf-8", errors="replace") as f:
                 for raw in f:
                     line = raw.strip()
                     if not line or line.startswith("#") or "=" not in line:
@@ -459,7 +815,7 @@ def _run_project_thread(rec):
     _thread_ctx.line_buf_out = ""
     _thread_ctx.line_buf_err = ""
 
-    entry_abs = os.path.abspath(os.path.join(rec.project_dir, rec.entry_file))
+    entry_abs = _orig_abspath(os.path.join(rec.project_dir, rec.entry_file))
 
     try:
         if not os.path.isfile(entry_abs):
@@ -470,7 +826,7 @@ def _run_project_thread(rec):
 
         _emit_log(
             pid,
-            f"=== تشغيل معزول | {rec.entry_file} | Python {platform.python_version()} | TID={threading.get_ident()}"
+            f"=== تشغيل معزول | {rec.section_id} | {rec.entry_file} | Python {platform.python_version()} | TID={threading.get_ident()}"
             + (f" | Port={rec.assigned_port}" if rec.assigned_port > 0 else "")
             + " ===",
             False,
@@ -481,6 +837,9 @@ def _run_project_thread(rec):
             "pyhost_stop_event": rec.stop_event,
             "PYHOST_PROJECT_ID": pid,
             "PYHOST_PROJECT_DIR": rec.project_dir,
+            "PYHOST_DATA_DIR": rec.data_dir,
+            "PYHOST_SECTION_SLOT": rec.section_slot,
+            "PYHOST_SECTION_ID": rec.section_id,
             "PYHOST_PORT": rec.assigned_port,
         }
         runpy.run_path(entry_abs, init_globals=init_globals, run_name="__main__")
@@ -556,12 +915,22 @@ def _allocate_port_locked(project_id, preferred_port):
     return port
 
 
-def start_project(project_id, project_dir, entry_file, args_json="[]", env_json="{}", preferred_port=0):
+def start_project(project_id, project_dir, entry_file, args_json="[]", env_json="{}", preferred_port=0, section_slot=0):
     pid = str(project_id)
     with _lock:
         existing = _projects.get(pid)
         if existing is not None and existing.thread is not None and existing.thread.is_alive():
             return json.dumps({"ok": False, "error": "المشروع يعمل بالفعل"})
+
+        alive_count = sum(
+            1 for r in _projects.values()
+            if r.thread is not None and r.thread.is_alive()
+        )
+        if alive_count >= _MAX_CONCURRENT_PROJECTS:
+            return json.dumps({
+                "ok": False,
+                "error": f"تم بلوغ الحد الأقصى للتشغيل المتوازي ({_MAX_CONCURRENT_PROJECTS} قسم معزول). أوقف أحد الأقسام أولاً.",
+            })
 
         try:
             args_list = json.loads(args_json) if args_json else []
@@ -577,36 +946,80 @@ def start_project(project_id, project_dir, entry_file, args_json="[]", env_json=
         except Exception:
             user_env = {}
 
-        dotenv_vars, dotenv_err = _parse_dotenv(str(project_dir))
+        proj_abs = _orig_abspath(str(project_dir))
+        slot_num = int(section_slot or 0)
+        if slot_num <= 0:
+            used_slots = {
+                r.section_slot for r in _projects.values()
+                if r.thread is not None and r.thread.is_alive() and r.section_slot > 0
+            }
+            for candidate in range(1, _MAX_CONCURRENT_PROJECTS + 1):
+                if candidate not in used_slots:
+                    slot_num = candidate
+                    break
+        section_id = f"SEC-{slot_num:02d}" if slot_num > 0 else "SEC-AUTO"
+
+        dotenv_vars, dotenv_err = _parse_dotenv(proj_abs)
         if dotenv_err:
             _emit_log(pid, f"تحذير أثناء قراءة ملف .env: {dotenv_err}", True)
 
+        pkgs_dir = os.path.join(proj_abs, _PKG_DIR_NAME)
+        tmp_dir = os.path.join(proj_abs, _TMP_DIR_NAME)
+        data_dir = os.path.join(proj_abs, _DATA_DIR_NAME)
+        _orig_makedirs(pkgs_dir, exist_ok=True)
+        _orig_makedirs(tmp_dir, exist_ok=True)
+        _orig_makedirs(data_dir, exist_ok=True)
+
+        _install_network_hooks()
         assigned_port = _allocate_port_locked(pid, int(preferred_port or 0))
         merged_env = dict(_orig_environ)
         merged_env.update(dotenv_vars)
         merged_env.update({str(k): str(v) for k, v in user_env.items()})
+        if _global_proxy_url:
+            if not (merged_env.get("BOT_PROXY") or "").strip():
+                merged_env["BOT_PROXY"] = _global_proxy_url
+            merged_env.setdefault("HTTP_PROXY", _global_proxy_url)
+            merged_env.setdefault("HTTPS_PROXY", _global_proxy_url)
+            merged_env.setdefault("ALL_PROXY", _global_proxy_url)
+            merged_env.setdefault("http_proxy", _global_proxy_url)
+            merged_env.setdefault("https_proxy", _global_proxy_url)
+            merged_env.setdefault("all_proxy", _global_proxy_url)
+        if _global_tg_api_base and not (merged_env.get("TELEGRAM_API_BASE") or "").strip():
+            merged_env["TELEGRAM_API_BASE"] = _global_tg_api_base
         merged_env["PYHOST_PROJECT_ID"] = pid
-        merged_env["PYHOST_PROJECT_DIR"] = os.path.abspath(str(project_dir))
+        merged_env["PYHOST_PROJECT_DIR"] = proj_abs
+        merged_env["PYHOST_DATA_DIR"] = data_dir
+        merged_env["PYHOST_SECTION_SLOT"] = str(slot_num)
+        merged_env["PYHOST_SECTION_ID"] = section_id
+        merged_env["HOME"] = data_dir
+        merged_env["TMPDIR"] = tmp_dir
+        merged_env["TEMP"] = tmp_dir
+        merged_env["TMP"] = tmp_dir
         merged_env["PYTHONUNBUFFERED"] = "1"
         if assigned_port > 0:
             merged_env["PORT"] = str(assigned_port)
             merged_env.setdefault("HOST", "127.0.0.1")
 
-        entry_abs = os.path.abspath(os.path.join(str(project_dir), str(entry_file)))
+        entry_abs = _orig_abspath(os.path.join(proj_abs, str(entry_file)))
         full_argv = [entry_abs] + [str(a) for a in args_list]
 
-        rec = _ProjectRecord(pid, str(project_dir), str(entry_file), merged_env, full_argv, assigned_port)
-        os.makedirs(rec.pkgs_dir, exist_ok=True)
+        rec = _ProjectRecord(pid, proj_abs, str(entry_file), merged_env, full_argv, assigned_port, slot_num)
         t = threading.Thread(
             target=_run_project_thread,
             args=(rec,),
-            name=f"PyIso-{pid[:8]}",
+            name=f"PyIso-{section_id}-{pid[:6]}",
             daemon=True,
         )
         rec.thread = t
         _projects[pid] = rec
         t.start()
-        return json.dumps({"ok": True, "threadId": t.ident or 0, "assignedPort": assigned_port})
+        return json.dumps({
+            "ok": True,
+            "threadId": t.ident or 0,
+            "assignedPort": assigned_port,
+            "sectionSlot": slot_num,
+            "sectionId": section_id,
+        })
 
 
 def _inject_exception(thread_obj, exc_type):
@@ -678,6 +1091,8 @@ def get_running_ids_json():
                 "lineCount": rec.line_count,
                 "errorCount": rec.error_count,
                 "assignedPort": rec.assigned_port,
+                "sectionSlot": rec.section_slot,
+                "sectionId": rec.section_id,
                 "threadId": rec.thread.ident if rec.thread else 0,
             }
             for pid, rec in _projects.items()
@@ -709,6 +1124,7 @@ def get_runtime_info_json():
         "packages": pkgs,
         "activeThreads": threading.active_count(),
         "claimedPorts": list(_port_claims.keys()),
+        "maxConcurrentProjects": _MAX_CONCURRENT_PROJECTS,
     }
     return json.dumps(info)
 
@@ -740,7 +1156,7 @@ def _read_manifest(pkgs_dir):
     path = os.path.join(pkgs_dir, _MANIFEST_NAME)
     if os.path.isfile(path):
         try:
-            with open(path, "r", encoding="utf-8") as f:
+            with _orig_open(path, "r", encoding="utf-8") as f:
                 data = json.load(f)
                 if isinstance(data, dict):
                     return data
@@ -750,9 +1166,9 @@ def _read_manifest(pkgs_dir):
 
 
 def _write_manifest(pkgs_dir, manifest):
-    os.makedirs(pkgs_dir, exist_ok=True)
+    _orig_makedirs(pkgs_dir, exist_ok=True)
     path = os.path.join(pkgs_dir, _MANIFEST_NAME)
-    with open(path, "w", encoding="utf-8") as f:
+    with _orig_open(path, "w", encoding="utf-8") as f:
         json.dump(manifest, f, ensure_ascii=False, indent=2)
 
 
@@ -873,11 +1289,11 @@ def install_project_package_json(project_dir, pkg_spec):
                     # Never extract native .so binaries from downloaded wheels
                     if member.endswith(".so") or ".so." in member or member.endswith(".pyd"):
                         continue
-                    dest = os.path.realpath(os.path.join(pkgs_dir, member))
+                    dest = _orig_realpath(os.path.join(pkgs_dir, member))
                     if not dest.startswith(pkgs_canon):
                         continue
-                    os.makedirs(os.path.dirname(dest), exist_ok=True)
-                    with zf.open(member) as src, open(dest, "wb") as out:
+                    _orig_makedirs(os.path.dirname(dest), exist_ok=True)
+                    with zf.open(member) as src, _orig_open(dest, "wb") as out:
                         shutil.copyfileobj(src, out)
                     extracted_files.append(member)
         except Exception as e:
@@ -959,7 +1375,7 @@ def install_requirements_json(project_dir, project_id=""):
     global_pkgs = _global_bundled_names()
     specs = []
     try:
-        with open(req_path, "r", encoding="utf-8", errors="replace") as f:
+        with _orig_open(req_path, "r", encoding="utf-8", errors="replace") as f:
             for raw in f:
                 line = raw.split("#", 1)[0].strip()
                 if not line or line.startswith("-"):

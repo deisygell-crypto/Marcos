@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.PyHostApplication
 import com.example.pyhost.data.AuditLogEntity
 import com.example.pyhost.data.CryptoHelper
+import com.example.pyhost.data.HostingLimits
 import com.example.pyhost.data.LogLevel
 import com.example.pyhost.data.PyProjectEntity
 import com.example.pyhost.data.UserPrefs
@@ -26,6 +27,7 @@ import com.example.pyhost.engine.ReplResult
 import com.example.pyhost.engine.RunningProjectMeta
 import com.example.pyhost.engine.SshState
 import com.example.pyhost.engine.SyntaxCheckResult
+import com.example.pyhost.engine.TelegramConnectionTestResult
 import com.example.pyhost.engine.TransferProgress
 import com.example.pyhost.engine.formatBytes
 import com.example.pyhost.service.DeviceMetrics
@@ -98,6 +100,12 @@ class PyHostViewModel(application: Application) : AndroidViewModel(application) 
     private val _isInstallingPackage = MutableStateFlow(false)
     val isInstallingPackage: StateFlow<Boolean> = _isInstallingPackage.asStateFlow()
 
+    private val _tgTestResult = MutableStateFlow<TelegramConnectionTestResult?>(null)
+    val tgTestResult: StateFlow<TelegramConnectionTestResult?> = _tgTestResult.asStateFlow()
+
+    private val _isTestingTg = MutableStateFlow(false)
+    val isTestingTg: StateFlow<Boolean> = _isTestingTg.asStateFlow()
+
     private val _messageFlow = MutableStateFlow<String?>(null)
     val messageFlow: StateFlow<String?> = _messageFlow.asStateFlow()
 
@@ -105,7 +113,16 @@ class PyHostViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         viewModelScope.launch {
+            assignMissingIsolatedSlots()
             runtimeManager.ensureInitialized()
+            prefsStore.prefsFlow.collect { p ->
+                val effectiveProxy = if (p.proxyEnabled) p.proxyUrl.trim() else ""
+                runtimeManager.applyNetworkConfig(
+                    proxyUrl = effectiveProxy,
+                    telegramApiBaseUrl = p.telegramApiBaseUrl.trim(),
+                    forceIpv4 = p.forceIpv4
+                )
+            }
         }
         viewModelScope.launch {
             while (true) {
@@ -114,6 +131,28 @@ class PyHostViewModel(application: Application) : AndroidViewModel(application) 
                 delay(3000)
             }
         }
+    }
+
+    private suspend fun assignMissingIsolatedSlots() = withContext(Dispatchers.IO) {
+        val all = runCatching { dao.getAllProjectsSnapshot() }.getOrDefault(emptyList())
+        val used = all.map { it.slotNumber }.filter { it in 1..HostingLimits.MAX_ISOLATED_SLOTS }.toMutableSet()
+        all.filter { it.slotNumber !in 1..HostingLimits.MAX_ISOLATED_SLOTS }.forEach { proj ->
+            val next = HostingLimits.findNextFreeSlot(used) ?: return@forEach
+            used.add(next)
+            val secId = HostingLimits.formatSectionId(next)
+            runCatching {
+                dao.updateProject(proj.copy(slotNumber = next, isolatedSectionId = secId))
+            }
+        }
+    }
+
+    private suspend fun allocateNextFreeSlotOrNotify(): Int? {
+        val all = dao.getAllProjectsSnapshot()
+        val next = HostingLimits.findNextFreeSlot(all.map { it.slotNumber })
+        if (next == null) {
+            postMessage("تم بلوغ الحد الأقصى (${HostingLimits.MAX_ISOLATED_SLOTS} قسم معزول). احذف أحد الأقسام أولاً لإضافة مشروع جديد.")
+        }
+        return next
     }
 
     fun consumeMessage() {
@@ -189,20 +228,35 @@ class PyHostViewModel(application: Application) : AndroidViewModel(application) 
         pythonVersion: String = "3.11"
     ) {
         viewModelScope.launch {
+            val slotNumber = allocateNextFreeSlotOrNotify() ?: return@launch
+            val sectionId = HostingLimits.formatSectionId(slotNumber)
+            val sectionLabel = HostingLimits.formatSectionLabel(slotNumber)
             val id = UUID.randomUUID().toString()
             val dir = fileStorage.getProjectDir(id)
+            File(dir, ".pyhost_pkgs").mkdirs()
+            File(dir, ".pyhost_tmp").mkdirs()
+            File(dir, ".pyhost_data").mkdirs()
             val chosenEntry = template?.entryFile ?: entryFile.trim().ifEmpty { "main.py" }
             val chosenPort = template?.localPort ?: 0
 
             if (template != null) {
-                template.files.forEach { (path, content) ->
-                    fileStorage.writeTextFile(File(dir, path), content)
+                if (template.id == "telegram_guard_pro") {
+                    fileStorage.extractAssetZip("guard_bot.zip", dir)
+                        .onFailure {
+                            fileStorage.deleteProjectDir(id)
+                            postMessage("تعذّر فك قالب البوت: ${it.message}")
+                            return@launch
+                        }
+                } else {
+                    template.files.forEach { (path, content) ->
+                        fileStorage.writeTextFile(File(dir, path), content)
+                    }
                 }
             } else {
                 val starter = """
-                    # مشروع معزول: $name
+                    # مشروع معزول: $name ($sectionId)
                     import os, platform
-                    print(f"مرحباً من قسم معزول في PyHost VPS | Python {platform.python_version()}")
+                    print(f"مرحباً من $sectionLabel ($sectionId) في PyHost VPS | Python {platform.python_version()}")
                     print(f"مجلد المشروع المعزول: {os.getcwd()}")
                 """.trimIndent()
                 fileStorage.writeTextFile(File(dir, chosenEntry), starter)
@@ -210,9 +264,11 @@ class PyHostViewModel(application: Application) : AndroidViewModel(application) 
 
             val entity = PyProjectEntity(
                 id = id,
-                name = name.trim().ifEmpty { "مشروع بايثون" },
+                name = name.trim().ifEmpty { "مشروع $sectionLabel" },
                 description = description.trim(),
                 sectionName = sectionName,
+                slotNumber = slotNumber,
+                isolatedSectionId = sectionId,
                 pythonVersion = pythonVersion,
                 entryFile = chosenEntry,
                 localPort = chosenPort,
@@ -223,12 +279,12 @@ class PyHostViewModel(application: Application) : AndroidViewModel(application) 
                 AuditLogEntity(
                     source = "LOCAL",
                     level = LogLevel.SUCCESS.name,
-                    message = "تم إنشاء قسم مشروع معزول: ${entity.name}"
+                    message = "تم عزل مشروع جديد في $sectionLabel ($sectionId): ${entity.name}"
                 )
             )
             _selectedProjectId.value = id
             refreshProjectPackages(id)
-            postMessage("تم إنشاء المشروع «${entity.name}» بنجاح")
+            postMessage("تم إنشاء «${entity.name}» معزولاً داخل $sectionLabel ($sectionId)")
         }
     }
 
@@ -243,22 +299,30 @@ class PyHostViewModel(application: Application) : AndroidViewModel(application) 
     ) {
         activeUploadJob?.cancel()
         activeUploadJob = viewModelScope.launch {
+            val slotNumber = allocateNextFreeSlotOrNotify() ?: return@launch
+            val sectionId = HostingLimits.formatSectionId(slotNumber)
+            val sectionLabel = HostingLimits.formatSectionLabel(slotNumber)
             val id = UUID.randomUUID().toString()
             val dir = fileStorage.getProjectDir(id)
+            File(dir, ".pyhost_pkgs").mkdirs()
+            File(dir, ".pyhost_tmp").mkdirs()
+            File(dir, ".pyhost_data").mkdirs()
             val (rawFileName, _) = withContext(Dispatchers.IO) { fileStorage.queryFileMeta(uri) }
             val baseName = rawFileName
                 .substringBeforeLast('.')
                 .replace('_', ' ')
                 .replace('-', ' ')
                 .trim()
-                .ifEmpty { "مشروع بايثون" }
+                .ifEmpty { "مشروع $sectionLabel" }
             val finalName = projectName.trim().ifEmpty { baseName }
 
             val placeholder = PyProjectEntity(
                 id = id,
                 name = finalName,
-                description = "تم النشر السريع من $rawFileName",
+                description = "قسم معزول تلقائياً ($sectionId) من $rawFileName",
                 sectionName = sectionName,
+                slotNumber = slotNumber,
+                isolatedSectionId = sectionId,
                 pythonVersion = pythonVersion,
                 entryFile = "main.py",
                 autoRestart = true
@@ -288,7 +352,7 @@ class PyHostViewModel(application: Application) : AndroidViewModel(application) 
                 fileStorage.detectBestEntryFile(id)
             }
             val needsPort = sectionName == "WEB" || fileStorage.detectNeedsWebPort(id, detectedEntry)
-            val chosenPort = if (needsPort) 8080 else 0
+            val chosenPort = if (needsPort) 8080 + (slotNumber - 1) else 0
 
             val updatedProject = placeholder.copy(
                 entryFile = detectedEntry,
@@ -299,12 +363,12 @@ class PyHostViewModel(application: Application) : AndroidViewModel(application) 
                 AuditLogEntity(
                     source = "LOCAL",
                     level = LogLevel.SUCCESS.name,
-                    message = "نشر سريع مكتمل: $finalName ($detectedEntry)"
+                    message = "عزل ونشر سريع [$sectionId]: $finalName ($detectedEntry)"
                 )
             )
 
             if (autoInstallRequirements && File(dir, "requirements.txt").exists()) {
-                postMessage("تم العثور على requirements.txt — جارٍ تثبيت الحزم تلقائياً...")
+                postMessage("تم العثور على requirements.txt في $sectionLabel — جارٍ التثبيت المعزول...")
                 val reqRes = runtimeManager.installRequirementsFile(dir, id)
                 _projectPackages.value = runtimeManager.listProjectPackages(dir)
                 postMessage(reqRes.message)
@@ -315,14 +379,109 @@ class PyHostViewModel(application: Application) : AndroidViewModel(application) 
                 runtimeManager.startProject(updatedProject, dir)
                     .onSuccess { assignedPort ->
                         val portNote = if (assignedPort > 0) " • المنفذ: $assignedPort" else ""
-                        postMessage("تم رفع وتشغيل «$finalName» ($detectedEntry)$portNote")
+                        postMessage("تم عزل «$finalName» في $sectionLabel ($sectionId) وتشغيله$portNote")
                     }
                     .onFailure { err ->
-                        postMessage("تم الرفع ولكن حدث خطأ عند التشغيل: ${err.message}")
+                        postMessage("تم العزل في $sectionLabel ولكن حدث خطأ عند التشغيل: ${err.message}")
                     }
             } else {
-                postMessage("تم تجهيز الاستضافة «$finalName» ($detectedEntry)")
+                postMessage("تم عزل «$finalName» في $sectionLabel ($sectionId) بنجاح")
             }
+        }
+    }
+
+    fun quickDeployBatchIsolated(uris: List<Uri>, autoStart: Boolean = false) {
+        if (uris.isEmpty()) return
+        activeUploadJob?.cancel()
+        activeUploadJob = viewModelScope.launch {
+            var deployed = 0
+            var skippedFull = 0
+            var failed = 0
+            for (uri in uris) {
+                val slotNumber = allocateNextFreeSlotOrNotify()
+                if (slotNumber == null) {
+                    skippedFull += (uris.size - deployed - failed)
+                    break
+                }
+                val sectionId = HostingLimits.formatSectionId(slotNumber)
+                val sectionLabel = HostingLimits.formatSectionLabel(slotNumber)
+                val id = UUID.randomUUID().toString()
+                val dir = fileStorage.getProjectDir(id)
+                File(dir, ".pyhost_pkgs").mkdirs()
+                File(dir, ".pyhost_tmp").mkdirs()
+                File(dir, ".pyhost_data").mkdirs()
+                val (rawFileName, _) = withContext(Dispatchers.IO) { fileStorage.queryFileMeta(uri) }
+                val baseName = rawFileName
+                    .substringBeforeLast('.')
+                    .replace('_', ' ')
+                    .replace('-', ' ')
+                    .trim()
+                    .ifEmpty { "مشروع $sectionLabel" }
+                val inferredCategory = when {
+                    rawFileName.contains("bot", ignoreCase = true) -> "BOTS"
+                    rawFileName.contains("web", ignoreCase = true) ||
+                        rawFileName.contains("flask", ignoreCase = true) ||
+                        rawFileName.contains("api", ignoreCase = true) -> "WEB"
+                    else -> "GENERAL"
+                }
+
+                val importRes = fileStorage.streamImportUri(
+                    projectId = id,
+                    uri = uri,
+                    targetSubDir = "",
+                    autoExtractZip = rawFileName.endsWith(".zip", ignoreCase = true)
+                )
+                if (importRes.isFailure) {
+                    fileStorage.deleteProjectDir(id)
+                    failed++
+                    continue
+                }
+
+                val detectedEntry = if (rawFileName.endsWith(".py", ignoreCase = true)) {
+                    importRes.getOrNull()?.name ?: fileStorage.detectBestEntryFile(id)
+                } else {
+                    fileStorage.detectBestEntryFile(id)
+                }
+                val needsPort = inferredCategory == "WEB" || fileStorage.detectNeedsWebPort(id, detectedEntry)
+                val chosenPort = if (needsPort) 8080 + (slotNumber - 1) else 0
+                val entity = PyProjectEntity(
+                    id = id,
+                    name = baseName,
+                    description = "قسم معزول تلقائياً ($sectionId) من $rawFileName",
+                    sectionName = inferredCategory,
+                    slotNumber = slotNumber,
+                    isolatedSectionId = sectionId,
+                    pythonVersion = "3.11",
+                    entryFile = detectedEntry,
+                    localPort = chosenPort,
+                    autoRestart = true
+                )
+                dao.insertProject(entity)
+                deployed++
+
+                if (File(dir, "requirements.txt").exists()) {
+                    runtimeManager.installRequirementsFile(dir, id)
+                }
+                if (autoStart) {
+                    runCatching { PyHostService.start(app) }
+                    runtimeManager.startProject(entity, dir)
+                }
+            }
+            if (deployed > 0) {
+                dao.insertAuditLog(
+                    AuditLogEntity(
+                        source = "LOCAL",
+                        level = LogLevel.SUCCESS.name,
+                        message = "رفع دفعي معزول: تم توزيع $deployed مشروع في أقسام مستقلة"
+                    )
+                )
+            }
+            val summary = buildString {
+                append("تم عزل $deployed مشروع في أقسام مستقلة")
+                if (failed > 0) append(" • فشل $failed")
+                if (skippedFull > 0) append(" • تم تخطي $skippedFull لامتلاء الـ${HostingLimits.MAX_ISOLATED_SLOTS} قسم")
+            }
+            postMessage(summary)
         }
     }
 
@@ -343,9 +502,17 @@ class PyHostViewModel(application: Application) : AndroidViewModel(application) 
     fun startAllProjects() {
         viewModelScope.launch {
             runCatching { PyHostService.start(app) }
-            val stopped = projects.value.filter { !runningProjects.value.containsKey(it.id) }
+            val stopped = projects.value
+                .filter { !runningProjects.value.containsKey(it.id) }
+                .take((HostingLimits.MAX_ISOLATED_SLOTS - runningProjects.value.size).coerceAtLeast(0))
             if (stopped.isEmpty()) {
-                postMessage("جميع المشاريع تعمل بالفعل")
+                postMessage(
+                    if (runningProjects.value.size >= HostingLimits.MAX_ISOLATED_SLOTS) {
+                        "جميع الأقسام المعزولة الـ${HostingLimits.MAX_ISOLATED_SLOTS} تعمل الآن"
+                    } else {
+                        "جميع المشاريع تعمل بالفعل"
+                    }
+                )
                 return@launch
             }
             var startedCount = 0
@@ -353,7 +520,7 @@ class PyHostViewModel(application: Application) : AndroidViewModel(application) 
                 val res = runtimeManager.startProject(proj, fileStorage.getProjectDir(proj.id))
                 if (res.isSuccess) startedCount++
             }
-            postMessage("تم تشغيل $startedCount مشروع معزول بالتوازي بدون تداخل")
+            postMessage("تم تشغيل $startedCount قسم معزول بالتوازي (إجمالي النشط: ${runningProjects.value.size}/${HostingLimits.MAX_ISOLATED_SLOTS})")
         }
     }
 
@@ -755,6 +922,52 @@ class PyHostViewModel(application: Application) : AndroidViewModel(application) 
     fun setAutoStartOnBoot(enabled: Boolean) = viewModelScope.launch { prefsStore.setAutoStartOnBoot(enabled) }
     fun setKeepScreenOn(enabled: Boolean) = viewModelScope.launch { prefsStore.setKeepScreenOn(enabled) }
     fun setTerminalFontSize(sizeSp: Int) = viewModelScope.launch { prefsStore.setTerminalFontSize(sizeSp) }
+    fun saveNetworkBypass(
+        proxyEnabled: Boolean,
+        proxyUrl: String,
+        telegramApiBaseUrl: String,
+        forceIpv4: Boolean
+    ) {
+        viewModelScope.launch {
+            prefsStore.setNetworkBypass(proxyEnabled, proxyUrl, telegramApiBaseUrl, forceIpv4)
+            runtimeManager.applyNetworkConfig(
+                proxyUrl = if (proxyEnabled) proxyUrl.trim() else "",
+                telegramApiBaseUrl = telegramApiBaseUrl.trim(),
+                forceIpv4 = forceIpv4
+            )
+            dao.insertAuditLog(
+                AuditLogEntity(
+                    source = "SYSTEM",
+                    level = LogLevel.INFO.name,
+                    message = "تم تحديث إعدادات تجاوز حظر تليجرام (IPv4=${if (forceIpv4) "ON" else "OFF"}, بروكسي=${if (proxyEnabled && proxyUrl.isNotBlank()) "ON" else "OFF"}, وسيط=${if (telegramApiBaseUrl.isNotBlank()) "ON" else "OFF"})"
+                )
+            )
+            postMessage("تم حفظ وتطبيق إعدادات الشبكة وتجاوز الحظر على جميع البوتات")
+        }
+    }
+
+    fun testTelegramConnection(
+        proxyEnabled: Boolean,
+        proxyUrl: String,
+        telegramApiBaseUrl: String,
+        forceIpv4: Boolean
+    ) {
+        if (_isTestingTg.value) return
+        viewModelScope.launch {
+            _isTestingTg.value = true
+            try {
+                val res = runtimeManager.testTelegramConnection(
+                    proxyUrl = if (proxyEnabled) proxyUrl.trim() else "",
+                    telegramApiBaseUrl = telegramApiBaseUrl.trim(),
+                    forceIpv4 = forceIpv4
+                )
+                _tgTestResult.value = res
+                postMessage(res.message)
+            } finally {
+                _isTestingTg.value = false
+            }
+        }
+    }
     fun refreshRuntimeInfo() = viewModelScope.launch { runtimeManager.refreshRuntimeInfo() }
     fun clearAuditLogs() = viewModelScope.launch {
         dao.clearAuditLogs()

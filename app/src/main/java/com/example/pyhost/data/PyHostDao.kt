@@ -12,8 +12,11 @@ import kotlinx.coroutines.flow.Flow
 interface PyHostDao {
 
     // Projects
-    @Query("SELECT * FROM py_projects ORDER BY createdAt DESC")
+    @Query("SELECT * FROM py_projects ORDER BY CASE WHEN slotNumber > 0 THEN 0 ELSE 1 END, slotNumber ASC, createdAt DESC")
     fun observeProjects(): Flow<List<PyProjectEntity>>
+
+    @Query("SELECT * FROM py_projects ORDER BY createdAt ASC")
+    suspend fun getAllProjectsSnapshot(): List<PyProjectEntity>
 
     @Query("SELECT * FROM py_projects WHERE id = :id LIMIT 1")
     suspend fun getProjectById(id: String): PyProjectEntity?

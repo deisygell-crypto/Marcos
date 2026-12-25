@@ -55,6 +55,7 @@ data class PythonRuntimeInfo(
     val activeThreads: Int = 1,
     val packages: List<InstalledPackage> = emptyList(),
     val claimedPorts: List<Int> = emptyList(),
+    val maxConcurrentProjects: Int = 15,
     val isInitialized: Boolean = false,
     val initError: String? = null
 )
@@ -75,7 +76,18 @@ data class RunningProjectMeta(
     val startedAt: Long,
     val entryFile: String,
     val assignedPort: Int = 0,
-    val threadId: Long = 0L
+    val threadId: Long = 0L,
+    val sectionSlot: Int = 0,
+    val sectionId: String = ""
+)
+
+data class TelegramConnectionTestResult(
+    val ok: Boolean,
+    val statusCode: Int = 0,
+    val latencyMs: Int = 0,
+    val targetUrl: String = "",
+    val mode: String = "",
+    val message: String = ""
 )
 
 class PyRuntimeCallback(
@@ -181,6 +193,57 @@ class PyRuntimeManager(
         }
     }
 
+    suspend fun applyNetworkConfig(
+        proxyUrl: String,
+        telegramApiBaseUrl: String,
+        forceIpv4: Boolean
+    ) = withContext(Dispatchers.IO) {
+        if (!ensureInitialized()) return@withContext
+        runCatching {
+            runnerModule?.callAttr(
+                "set_network_config",
+                proxyUrl.trim(),
+                telegramApiBaseUrl.trim().trimEnd('/'),
+                forceIpv4
+            )
+        }
+    }
+
+    suspend fun testTelegramConnection(
+        proxyUrl: String,
+        telegramApiBaseUrl: String,
+        forceIpv4: Boolean
+    ): TelegramConnectionTestResult = withContext(Dispatchers.IO) {
+        if (!ensureInitialized()) {
+            return@withContext TelegramConnectionTestResult(
+                ok = false,
+                message = "محرك بايثون غير جاهز بعد"
+            )
+        }
+        runCatching {
+            val raw = runnerModule?.callAttr(
+                "test_telegram_connection_json",
+                proxyUrl.trim(),
+                telegramApiBaseUrl.trim().trimEnd('/'),
+                forceIpv4
+            )?.toString().orEmpty()
+            val obj = JSONObject(raw)
+            TelegramConnectionTestResult(
+                ok = obj.optBoolean("ok", false),
+                statusCode = obj.optInt("statusCode", 0),
+                latencyMs = obj.optInt("latencyMs", 0),
+                targetUrl = obj.optString("targetUrl", ""),
+                mode = obj.optString("mode", ""),
+                message = obj.optString("message", "")
+            )
+        }.getOrElse {
+            TelegramConnectionTestResult(
+                ok = false,
+                message = "تعذّر إجراء الاختبار: ${it.message ?: "خطأ غير معروف"}"
+            )
+        }
+    }
+
     suspend fun startProject(project: PyProjectEntity, projectDir: File): Result<Int> =
         withContext(Dispatchers.IO) {
             if (!ensureInitialized()) {
@@ -202,7 +265,8 @@ class PyRuntimeManager(
                     entryFile,
                     argsJson,
                     envJson,
-                    project.localPort
+                    project.localPort,
+                    project.slotNumber
                 )?.toString().orEmpty()
             } catch (t: Throwable) {
                 return@withContext Result.failure(t)
@@ -213,15 +277,26 @@ class PyRuntimeManager(
                 val now = System.currentTimeMillis()
                 val assignedPort = obj.optInt("assignedPort", project.localPort)
                 val tid = obj.optLong("threadId", 0L)
+                val slotNum = obj.optInt("sectionSlot", project.slotNumber)
+                val secId = obj.optString("sectionId", project.displaySectionId)
                 _runningIds.update { current ->
-                    current + (project.id to RunningProjectMeta(project.id, now, entryFile, assignedPort, tid))
+                    current + (project.id to RunningProjectMeta(project.id, now, entryFile, assignedPort, tid, slotNum, secId))
                 }
-                dao.updateProject(project.copy(status = ProjectStatus.RUNNING.name, lastExitCode = 0, lastRunAt = now, assignedPort = assignedPort))
+                dao.updateProject(
+                    project.copy(
+                        status = ProjectStatus.RUNNING.name,
+                        lastExitCode = 0,
+                        lastRunAt = now,
+                        assignedPort = assignedPort,
+                        slotNumber = if (project.slotNumber > 0) project.slotNumber else slotNum,
+                        isolatedSectionId = project.isolatedSectionId.ifBlank { secId }
+                    )
+                )
                 dao.insertAuditLog(
                     AuditLogEntity(
                         source = "LOCAL",
                         level = LogLevel.INFO.name,
-                        message = "بدأ تشغيل معزول: ${project.name}" + (if (assignedPort > 0) " (Port $assignedPort)" else "")
+                        message = "بدأ تشغيل معزول [$secId]: ${project.name}" + (if (assignedPort > 0) " (Port $assignedPort)" else "")
                     )
                 )
                 refreshRuntimeInfo()
@@ -435,7 +510,9 @@ class PyRuntimeManager(
                         startedAt = prev?.startedAt ?: now,
                         entryFile = proj?.entryFile ?: prev?.entryFile ?: "main.py",
                         assignedPort = prev?.assignedPort ?: proj?.assignedPort ?: 0,
-                        threadId = prev?.threadId ?: 0L
+                        threadId = prev?.threadId ?: 0L,
+                        sectionSlot = prev?.sectionSlot ?: proj?.slotNumber ?: 0,
+                        sectionId = prev?.sectionId?.ifBlank { null } ?: proj?.displaySectionId.orEmpty()
                     ))
                 }
                 dao.updateProjectStatus(projectId, ProjectStatus.RUNNING.name, 0, now)
@@ -493,7 +570,8 @@ class PyRuntimeManager(
                 cpuCount = obj.optInt("cpuCount", 1),
                 activeThreads = obj.optInt("activeThreads", 1),
                 packages = pkgs,
-                claimedPorts = ports
+                claimedPorts = ports,
+                maxConcurrentProjects = obj.optInt("maxConcurrentProjects", 15)
             )
         }.getOrElse { PythonRuntimeInfo() }
     }

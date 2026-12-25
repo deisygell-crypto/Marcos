@@ -93,6 +93,7 @@ chaquopy {
       install("packaging")
       install("pyTelegramBotAPI")
       install("PyYAML")
+      install("PySocks")
     }
   }
 }

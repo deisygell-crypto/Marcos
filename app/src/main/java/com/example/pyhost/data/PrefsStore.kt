@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -18,7 +19,11 @@ data class UserPrefs(
     val wifiLockEnabled: Boolean = true,
     val autoStartOnBoot: Boolean = false,
     val keepScreenOn: Boolean = false,
-    val terminalFontSizeSp: Int = 12
+    val terminalFontSizeSp: Int = 12,
+    val forceIpv4: Boolean = true,
+    val proxyEnabled: Boolean = false,
+    val proxyUrl: String = "",
+    val telegramApiBaseUrl: String = ""
 )
 
 class PrefsStore(private val context: Context) {
@@ -29,6 +34,10 @@ class PrefsStore(private val context: Context) {
         val AUTO_BOOT = booleanPreferencesKey("auto_boot")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
         val TERM_FONT = intPreferencesKey("terminal_font_size")
+        val FORCE_IPV4 = booleanPreferencesKey("force_ipv4")
+        val PROXY_ENABLED = booleanPreferencesKey("proxy_enabled")
+        val PROXY_URL = stringPreferencesKey("proxy_url")
+        val TG_API_BASE = stringPreferencesKey("tg_api_base_url")
     }
 
     val prefsFlow: Flow<UserPrefs> = context.pyHostDataStore.data.map { prefs ->
@@ -38,7 +47,11 @@ class PrefsStore(private val context: Context) {
             wifiLockEnabled = prefs[Keys.WIFI_LOCK] ?: true,
             autoStartOnBoot = prefs[Keys.AUTO_BOOT] ?: false,
             keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: false,
-            terminalFontSizeSp = prefs[Keys.TERM_FONT] ?: 12
+            terminalFontSizeSp = prefs[Keys.TERM_FONT] ?: 12,
+            forceIpv4 = prefs[Keys.FORCE_IPV4] ?: true,
+            proxyEnabled = prefs[Keys.PROXY_ENABLED] ?: false,
+            proxyUrl = prefs[Keys.PROXY_URL].orEmpty(),
+            telegramApiBaseUrl = prefs[Keys.TG_API_BASE].orEmpty()
         )
     }
 
@@ -64,5 +77,23 @@ class PrefsStore(private val context: Context) {
 
     suspend fun setTerminalFontSize(sizeSp: Int) {
         context.pyHostDataStore.edit { it[Keys.TERM_FONT] = sizeSp.coerceIn(10, 18) }
+    }
+
+    suspend fun setForceIpv4(enabled: Boolean) {
+        context.pyHostDataStore.edit { it[Keys.FORCE_IPV4] = enabled }
+    }
+
+    suspend fun setNetworkBypass(
+        proxyEnabled: Boolean,
+        proxyUrl: String,
+        telegramApiBaseUrl: String,
+        forceIpv4: Boolean
+    ) {
+        context.pyHostDataStore.edit {
+            it[Keys.PROXY_ENABLED] = proxyEnabled
+            it[Keys.PROXY_URL] = proxyUrl.trim()
+            it[Keys.TG_API_BASE] = telegramApiBaseUrl.trim().trimEnd('/')
+            it[Keys.FORCE_IPV4] = forceIpv4
+        }
     }
 }

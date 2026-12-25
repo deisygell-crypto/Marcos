@@ -34,12 +34,32 @@ object PythonVersions {
     val VPS_SUPPORTED = listOf("3.10", "3.11", "3.12", "3.13")
 }
 
+object HostingLimits {
+    const val MAX_ISOLATED_SLOTS = 15
+
+    fun formatSectionId(slot: Int): String =
+        if (slot > 0) "SEC-${slot.toString().padStart(2, '0')}" else "SEC-AUTO"
+
+    fun formatSectionLabel(slot: Int): String =
+        if (slot > 0) "القسم ${slot.toString().padStart(2, '0')}" else "قسم تلقائي"
+
+    fun findNextFreeSlot(existingSlots: Collection<Int>): Int? {
+        val used = existingSlots.filter { it in 1..MAX_ISOLATED_SLOTS }.toSet()
+        for (slot in 1..MAX_ISOLATED_SLOTS) {
+            if (slot !in used) return slot
+        }
+        return null
+    }
+}
+
 @Entity(tableName = "py_projects")
 data class PyProjectEntity(
     @PrimaryKey val id: String,
     val name: String,
     val description: String = "",
     val sectionName: String = ProjectSection.GENERAL.name,
+    val slotNumber: Int = 0,
+    val isolatedSectionId: String = "",
     val pythonVersion: String = PythonVersions.LOCAL_EMBEDDED,
     val entryFile: String = "main.py",
     val arguments: String = "",
@@ -53,7 +73,13 @@ data class PyProjectEntity(
     val restartCount: Int = 0,
     val status: String = ProjectStatus.STOPPED.name,
     val lastExitCode: Int = 0
-)
+) {
+    val displaySectionId: String
+        get() = isolatedSectionId.ifBlank { HostingLimits.formatSectionId(slotNumber) }
+
+    val displaySectionLabel: String
+        get() = HostingLimits.formatSectionLabel(slotNumber)
+}
 
 @Entity(tableName = "vps_servers")
 data class VpsServerEntity(

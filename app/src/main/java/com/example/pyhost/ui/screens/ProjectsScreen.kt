@@ -81,6 +81,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.pyhost.data.HostingLimits
 import com.example.pyhost.data.ProjectSection
 import com.example.pyhost.data.PyProjectEntity
 import com.example.pyhost.data.PythonVersions
@@ -123,6 +124,7 @@ fun ProjectsScreen(
     terminalFontSizeSp: Int,
     onSelectProject: (String?) -> Unit,
     onQuickDeployClick: () -> Unit,
+    onBatchDeployClick: () -> Unit,
     onCreateProject: (String, String, String, PythonTemplate?, String, String) -> Unit,
     onStartAllProjects: () -> Unit,
     onStopAllProjects: () -> Unit,
@@ -213,52 +215,157 @@ fun ProjectsScreen(
     ) {
         item {
             SectionHeader(
-                title = "أقسام المشاريع المعزولة",
+                title = "الأقسام المعزولة (${projects.size} / ${HostingLimits.MAX_ISOLATED_SLOTS})",
                 icon = Icons.Outlined.Layers,
-                subtitle = "كل مشروع يعمل في بيئة مستقلة تماماً (مجلد، .env، مكاتب، منفذ، ووحدة تحكم)",
+                subtitle = "كل مشروع أو بوت يُرفع يدخل تلقائياً في قسم جديد مستقل تماماً بدون أي تداخل",
                 trailing = {
                     Button(
                         onClick = { showCreateDialog = true },
+                        enabled = projects.size < HostingLimits.MAX_ISOLATED_SLOTS,
                         modifier = Modifier.testTag("projects_add_btn"),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("جديد")
+                        Text("قسم جديد")
                     }
                 }
             )
         }
 
-        // One-Tap Upload & Auto-Run .py or .zip Banner
+        // Visual 15-Compartment Isolation Map (3 x 5)
+        item {
+            val projectsBySlot = remember(projects) {
+                projects.filter { it.slotNumber in 1..HostingLimits.MAX_ISOLATED_SLOTS }
+                    .associateBy { it.slotNumber }
+            }
+            RackCard(borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "خريطة التقسيم المعزول (15 قسماً مستقلاً)",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            text = "المتاح: ${(HostingLimits.MAX_ISOLATED_SLOTS - projects.size).coerceAtLeast(0)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ServerEmeraldBright
+                        )
+                    }
+                    for (rowIdx in 0 until 3) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            for (colIdx in 1..5) {
+                                val slot = rowIdx * 5 + colIdx
+                                val occupant = projectsBySlot[slot]
+                                val isSlotRunning = occupant != null && runningProjects.containsKey(occupant.id)
+                                val isSlotErr = occupant != null && !isSlotRunning && occupant.status == "ERROR"
+                                val borderColor = when {
+                                    isSlotRunning -> ServerEmeraldBright
+                                    isSlotErr -> CriticalCrimson
+                                    occupant != null -> MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                                    else -> MaterialTheme.colorScheme.outlineVariant
+                                }
+                                val bgColor = when {
+                                    isSlotRunning -> ServerEmeraldBright.copy(alpha = 0.16f)
+                                    isSlotErr -> CriticalCrimson.copy(alpha = 0.14f)
+                                    occupant != null -> MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                                    else -> MaterialTheme.colorScheme.surface
+                                }
+                                Surface(
+                                    onClick = {
+                                        if (occupant != null) onSelectProject(occupant.id)
+                                        else showCreateDialog = true
+                                    },
+                                    shape = MaterialTheme.shapes.small,
+                                    color = bgColor,
+                                    border = BorderStroke(1.dp, borderColor),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(50.dp)
+                                        .testTag("slot_cell_$slot")
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                                        verticalArrangement = Arrangement.Center,
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        LtrText(
+                                            text = slot.toString().padStart(2, '0'),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (isSlotRunning) ServerEmeraldBright else if (isSlotErr) CriticalCrimson else MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = when {
+                                                isSlotRunning -> "نشط"
+                                                isSlotErr -> "خطأ"
+                                                occupant != null -> "جاهز"
+                                                else -> "فارغ"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (occupant == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // One-Tap Upload & Auto-Run .py or .zip Banner (Single + Batch Multi-Project)
         item {
             RackCard(borderColor = ServerEmeraldBright.copy(alpha = 0.55f)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
-                            text = "نشر فوري لملفات .py أو أرشيف .zip",
+                            text = "نشر فوري وعزل تلقائي لملفات .py أو .zip",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "فك ضغط آمن + اكتشاف ملف البدء تلقائياً + تثبيت requirements.txt + تشغيل فوري",
+                            text = "كل ملف ترفعه يُوضع تلقائياً في قسم خاص به مع SQLite و.env وخيوط معزولة (حتى 15 مشروع معاً)",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Button(
-                        onClick = onQuickDeployClick,
-                        colors = ButtonDefaults.buttonColors(containerColor = ServerEmeraldBright),
-                        modifier = Modifier.testTag("projects_quick_deploy_btn"),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("رفع وتشغيل")
+                        Button(
+                            onClick = onQuickDeployClick,
+                            enabled = projects.size < HostingLimits.MAX_ISOLATED_SLOTS,
+                            colors = ButtonDefaults.buttonColors(containerColor = ServerEmeraldBright),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("projects_quick_deploy_btn"),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
+                        ) {
+                            Icon(Icons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("رفع وتشغيل مشروع")
+                        }
+                        OutlinedButton(
+                            onClick = onBatchDeployClick,
+                            enabled = projects.size < HostingLimits.MAX_ISOLATED_SLOTS,
+                            modifier = Modifier.testTag("projects_batch_deploy_btn"),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
+                        ) {
+                            Icon(Icons.Outlined.Layers, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("رفع عدة بوتات")
+                        }
                     }
                 }
             }
@@ -435,9 +542,27 @@ fun ProjectsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(proj.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Surface(
+                                        shape = MaterialTheme.shapes.small,
+                                        color = if (isRunning) ServerEmeraldBright.copy(alpha = 0.16f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                                        border = BorderStroke(1.dp, if (isRunning) ServerEmeraldBright else MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+                                    ) {
+                                        LtrText(
+                                            text = proj.displaySectionId,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isRunning) ServerEmeraldBright else MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                    Text(proj.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(proj.displaySectionLabel, style = MaterialTheme.typography.labelMedium, color = ServerEmeraldBright)
                                     Text(secLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                                     LtrText("Py ${proj.pythonVersion}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     if (activePort > 0) {
@@ -512,7 +637,11 @@ fun ProjectsScreen(
     }
 
     if (showCreateDialog) {
+        val nextFreeSlot = remember(projects) {
+            HostingLimits.findNextFreeSlot(projects.map { it.slotNumber })
+        }
         CreateProjectDialog(
+            nextSlotNumber = nextFreeSlot,
             onDismiss = { showCreateDialog = false },
             onCreate = { name, desc, entry, tpl, sec, pyVer ->
                 onCreateProject(name, desc, entry, tpl, sec, pyVer)
@@ -544,6 +673,7 @@ fun ProjectsScreen(
 
 @Composable
 private fun CreateProjectDialog(
+    nextSlotNumber: Int?,
     onDismiss: () -> Unit,
     onCreate: (String, String, String, PythonTemplate?, String, String) -> Unit
 ) {
@@ -556,12 +686,29 @@ private fun CreateProjectDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("إنشاء قسم مشروع معزول") },
+        title = {
+            Text(
+                if (nextSlotNumber != null) {
+                    "إنشاء ${HostingLimits.formatSectionLabel(nextSlotNumber)} (${HostingLimits.formatSectionId(nextSlotNumber)})"
+                } else {
+                    "الأقسام المعزولة ممتلئة (15/15)"
+                }
+            )
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                Text(
+                    text = if (nextSlotNumber != null) {
+                        "سيتم عزل المشروع تلقائياً في ${HostingLimits.formatSectionLabel(nextSlotNumber)} بمجلد وقاعدة بيانات وملفات .env وخيوط مستقلة تماماً."
+                    } else {
+                        "وصلت للحد الأقصى (${HostingLimits.MAX_ISOLATED_SLOTS} قسم). احذف أحد الأقسام لإضافة مشروع جديد."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (nextSlotNumber != null) ServerEmeraldBright else CriticalCrimson
+                )
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -735,9 +882,9 @@ private fun ProjectDetailScreen(
                             )
                             Text(
                                 text = if (isRunning) {
-                                    "معزول • ${formatUptime(uptimeSec)}" + (if (effectivePort > 0) " • :$effectivePort" else "")
+                                    "${project.displaySectionId} • معزول • ${formatUptime(uptimeSec)}" + (if (effectivePort > 0) " • :$effectivePort" else "")
                                 } else {
-                                    "${project.entryFile} • Py ${project.pythonVersion}"
+                                    "${project.displaySectionId} • ${project.entryFile} • Py ${project.pythonVersion}"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (isRunning) ServerEmeraldBright else MaterialTheme.colorScheme.onSurfaceVariant

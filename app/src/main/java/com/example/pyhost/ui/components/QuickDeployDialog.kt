@@ -49,6 +49,7 @@ data class QuickDeployPendingFile(
 @Composable
 fun QuickDeployDialog(
     pending: QuickDeployPendingFile,
+    nextSlotNumber: Int?,
     onDismiss: () -> Unit,
     onConfirmDeploy: (
         projectName: String,
@@ -87,12 +88,29 @@ fun QuickDeployDialog(
         icon = {
             Icon(Icons.Outlined.RocketLaunch, contentDescription = null, tint = ServerEmeraldBright)
         },
-        title = { Text("نشر وتشغيل استضافة بايثون فوراً") },
+        title = { Text("نشر في قسم معزول جديد فوراً") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                RackCard(borderColor = ServerEmeraldBright.copy(alpha = 0.55f)) {
+                    Text(
+                        text = if (nextSlotNumber != null) {
+                            "سيُعزل تلقائياً في: ${com.example.pyhost.data.HostingLimits.formatSectionLabel(nextSlotNumber)} (${com.example.pyhost.data.HostingLimits.formatSectionId(nextSlotNumber)})"
+                        } else {
+                            "تحذير: اكتملت الأقسام المعزولة (${com.example.pyhost.data.HostingLimits.MAX_ISOLATED_SLOTS}/${com.example.pyhost.data.HostingLimits.MAX_ISOLATED_SLOTS})"
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (nextSlotNumber != null) ServerEmeraldBright else MaterialTheme.colorScheme.error
+                    )
+                    Text(
+                        text = "مجلد خاص، قاعدة بيانات SQLite مستقلة، ملفات .env ومكاتب .pyhost_pkgs وخيوط معزولة تماماً عن باقي المشاريع.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
                 RackCard(borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -133,7 +151,7 @@ fun QuickDeployDialog(
                         .testTag("quick_deploy_name_input")
                 )
 
-                Text("نوع الاستضافة (قسم معزول مستقل):", style = MaterialTheme.typography.labelLarge)
+                Text("تصنيف الاستضافة:", style = MaterialTheme.typography.labelLarge)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)

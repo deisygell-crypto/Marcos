@@ -138,6 +138,8 @@ private fun PyHostAppShell(viewModel: PyHostViewModel) {
     val replHistory by viewModel.replHistory.collectAsStateWithLifecycle()
     val projectPackages by viewModel.projectPackages.collectAsStateWithLifecycle()
     val isInstallingPackage by viewModel.isInstallingPackage.collectAsStateWithLifecycle()
+    val tgTestResult by viewModel.tgTestResult.collectAsStateWithLifecycle()
+    val isTestingTg by viewModel.isTestingTg.collectAsStateWithLifecycle()
     val message by viewModel.messageFlow.collectAsStateWithLifecycle()
 
     var currentTab by rememberSaveable { mutableStateOf(PyHostTab.DASHBOARD) }
@@ -160,6 +162,23 @@ private fun PyHostAppShell(viewModel: PyHostViewModel) {
     }
     val launchQuickDeployPicker: () -> Unit = {
         runCatching { quickDeployPicker.launch(arrayOf("*/*")) }
+            .onFailure {
+                scope.launch {
+                    snackbarHostState.showSnackbar("تعذّر فتح مدير الملفات على هذا الجهاز")
+                }
+            }
+    }
+
+    val batchDeployPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            viewModel.quickDeployBatchIsolated(uris, autoStart = false)
+            currentTab = PyHostTab.PROJECTS
+        }
+    }
+    val launchBatchDeployPicker: () -> Unit = {
+        runCatching { batchDeployPicker.launch(arrayOf("*/*")) }
             .onFailure {
                 scope.launch {
                     snackbarHostState.showSnackbar("تعذّر فتح مدير الملفات على هذا الجهاز")
@@ -311,6 +330,7 @@ private fun PyHostAppShell(viewModel: PyHostViewModel) {
                             terminalFontSizeSp = prefs.terminalFontSizeSp,
                             onSelectProject = viewModel::selectProject,
                             onQuickDeployClick = launchQuickDeployPicker,
+                            onBatchDeployClick = launchBatchDeployPicker,
                             onCreateProject = viewModel::createProject,
                             onStartAllProjects = viewModel::startAllProjects,
                             onStopAllProjects = viewModel::stopAllProjects,
@@ -380,12 +400,16 @@ private fun PyHostAppShell(viewModel: PyHostViewModel) {
                         PyHostTab.SYSTEM -> SystemGuideScreen(
                             prefs = prefs,
                             runtimeInfo = runtimeInfo,
+                            tgTestResult = tgTestResult,
+                            isTestingTg = isTestingTg,
                             onSetDarkTheme = viewModel::setDarkTheme,
                             onSetWakeLock = viewModel::setWakeLock,
                             onSetWifiLock = viewModel::setWifiLock,
                             onSetAutoBoot = viewModel::setAutoStartOnBoot,
                             onSetKeepScreenOn = viewModel::setKeepScreenOn,
                             onSetTerminalFontSize = viewModel::setTerminalFontSize,
+                            onSaveNetworkBypass = viewModel::saveNetworkBypass,
+                            onTestTelegramConnection = viewModel::testTelegramConnection,
                             onRefreshRuntime = viewModel::refreshRuntimeInfo,
                             onClearAuditLogs = viewModel::clearAuditLogs,
                             onNotify = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
@@ -397,8 +421,12 @@ private fun PyHostAppShell(viewModel: PyHostViewModel) {
     }
 
     pendingQuickDeploy?.let { pending ->
+        val nextSlot = remember(projects) {
+            com.example.pyhost.data.HostingLimits.findNextFreeSlot(projects.map { it.slotNumber })
+        }
         QuickDeployDialog(
             pending = pending,
+            nextSlotNumber = nextSlot,
             onDismiss = { pendingQuickDeploy = null },
             onConfirmDeploy = { name, section, pyVer, autoReq, autoStart ->
                 pendingQuickDeploy = null

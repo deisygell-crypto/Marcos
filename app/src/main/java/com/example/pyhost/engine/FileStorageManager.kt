@@ -210,6 +210,22 @@ class FileStorageManager(private val context: Context) {
     /**
      * Safe Zip extraction with Zip-Slip path traversal protection and 64 KB streaming.
      */
+    suspend fun extractAssetZip(assetName: String, destDir: File): Result<Int> = withContext(Dispatchers.IO) {
+        val tempZip = File(context.cacheDir, "asset_${System.currentTimeMillis()}.zip")
+        try {
+            context.assets.open(assetName).use { input ->
+                tempZip.outputStream().use { output -> input.copyTo(output) }
+            }
+            val res = extractZipSafely(tempZip, destDir)
+            if (res.isSuccess) flattenSingleRootIfNeeded(destDir)
+            res
+        } catch (t: Throwable) {
+            Result.failure(t)
+        } finally {
+            runCatching { tempZip.delete() }
+        }
+    }
+
     suspend fun extractZipSafely(zipFile: File, destDir: File): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
             val destCanonical = destDir.canonicalPath + File.separator
@@ -654,6 +670,15 @@ else:
 """.trimIndent(),
                     ".env" to "BOT_TOKEN=\n"
                 )
+            ),
+            PythonTemplate(
+                id = "telegram_guard_pro",
+                title = "حارس الكروبات العالمي Pro (ZIP جاهز)",
+                subtitle = "أوامر للمشرفين والمدير فقط + اشتراك إجباري بقناتك + إذاعات ونشر + IPv4",
+                entryFile = "main.py",
+                localPort = 0,
+                sectionName = "BOTS",
+                files = emptyMap()
             ),
             PythonTemplate(
                 id = "isolation_probe",
