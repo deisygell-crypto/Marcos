@@ -207,8 +207,14 @@ data class EditParams(
     val vignette: Float = 0f,      // 0 .. +1
     val grain: Float = 0f,         // 0 .. +1
     val bokehEnabled: Boolean = false,
-    val apertureF: Float = 2.0f,   // f/1.2 .. f/16
+    val apertureF: Float = 1.8f,   // f/1.2 .. f/16
     val bokehStyle: BokehStyle = BokehStyle.CREAMY,
+    val studioLight: Boolean = false,
+    val focusBackground: Boolean = false,
+    val beautySmooth: Float = 0f,
+    val beautyRadiance: Float = 0f,
+    val beautyEvenTone: Float = 0f,
+    val beautyClarity: Float = 0f,
     val exifFrameEnabled: Boolean = false
 )
 

@@ -25,7 +25,7 @@ import kotlin.math.sqrt
  */
 object ColorScienceEngine {
 
-    fun applyAdjustments(src: Bitmap, params: EditParams): Bitmap {
+    fun applyAdjustments(src: Bitmap, params: EditParams, isLivePreview: Boolean = false): Bitmap {
         val w = src.width
         val h = src.height
         val pixels = IntArray(w * h)
@@ -33,27 +33,28 @@ object ColorScienceEngine {
 
         val mood = params.mood
         val exposureMul = 2f.pow((params.exposure).coerceIn(-1.5f, 1.5f))
-        val contrast = (mood.contrast + params.contrast * 0.45f).coerceIn(0.6f, 1.75f)
-        val sat = (mood.saturation + params.saturation * 0.65f).coerceIn(0f, 1.9f)
-        val warmth = (mood.warmth + params.warmth * 0.45f).coerceIn(-0.8f, 0.8f)
-        val shadowLift = (mood.shadowsLift + params.shadows * 0.28f + params.brilliance * 0.14f).coerceIn(-0.35f, 0.42f)
-        val highlightPull = (mood.highlightsPull - params.highlights * 0.25f - params.brilliance * 0.08f).coerceIn(-0.42f, 0.35f)
-        val vibrance = mood.vibrance + (params.brilliance * 0.1f).coerceAtLeast(0f)
-        val vignetteAmt = (mood.vignette + params.vignette * 0.6f).coerceIn(0f, 0.85f)
-        val grainAmt = (mood.grain + params.grain * 0.45f).coerceIn(0f, 0.55f)
+        val contrast = (mood.contrast + params.contrast * 0.48f).coerceIn(0.6f, 1.85f)
+        val sat = (mood.saturation + params.saturation * 0.7f).coerceIn(0f, 1.95f)
+        val warmth = (mood.warmth + params.warmth * 0.5f).coerceIn(-0.85f, 0.85f)
+        val shadowLift = (mood.shadowsLift + params.shadows * 0.3f + params.brilliance * 0.16f).coerceIn(-0.35f, 0.45f)
+        val highlightPull = (mood.highlightsPull - params.highlights * 0.28f - params.brilliance * 0.1f).coerceIn(-0.45f, 0.35f)
+        val vibrance = mood.vibrance + (params.brilliance * 0.12f).coerceAtLeast(0f)
+        val vignetteAmt = (mood.vignette + params.vignette * 0.6f + if (params.studioLight) 0.18f else 0f).coerceIn(0f, 0.88f)
+        val grainAmt = if (isLivePreview) 0f else (mood.grain + params.grain * 0.45f).coerceIn(0f, 0.55f)
 
-        // Precompute 1D luminance tone curve LUT (256 entries) for blazing speed
+        // Precompute 1D luminance tone curve LUT with soft filmic highlight roll-off
         val lut = FloatArray(256)
         for (i in 0..255) {
             var v = (i / 255f) * exposureMul
+            // Soft highlight shoulder prevents chalky blown-out skin/sky
+            if (v > 0.78f) {
+                v = 0.78f + (v - 0.78f) / (1f + (v - 0.78f) * 1.4f)
+            }
             v = v.coerceIn(0f, 1f)
-            // Soft shadow lift (bell centered near 0.22)
             val sMask = (1f - v) * (1f - v)
-            v += shadowLift * sMask * 0.68f
-            // Soft highlight recovery (bell centered near 0.85)
+            v += shadowLift * sMask * 0.72f
             val hMask = v * v
-            v += highlightPull * hMask * 0.58f
-            // Filmic S-curve contrast around neutral mid-gray
+            v += highlightPull * hMask * 0.62f
             v = ((v - 0.5f) * contrast + 0.5f).coerceIn(0f, 1f)
             lut[i] = v
         }
@@ -62,6 +63,7 @@ object ColorScienceEngine {
         val cy = h * 0.5f
         val invMaxDistSq = 1f / (cx * cx + cy * cy + 1f)
         val doMono = mood.saturation == 0f && params.saturation <= 0f
+        val cinemaSplit = mood.id == "cinema_film" || mood.id == "vivo_textured"
         var rng = 133791L
 
         for (y in 0 until h) {
@@ -83,39 +85,45 @@ object ColorScienceEngine {
                 if (doMono) {
                     r = lum; g = lum; b = lum
                 } else {
-                    // Warmth (shifts amber/blue cleanly without ruining shadows)
                     val warmScale = 1f - abs(lum - 0.5f) * 0.45f
-                    r += warmth * 0.085f * warmScale
-                    g += warmth * 0.022f * warmScale
-                    b -= warmth * 0.095f * warmScale
+                    r += warmth * 0.095f * warmScale
+                    g += warmth * 0.025f * warmScale
+                    b -= warmth * 0.105f * warmScale
 
-                    // Skin-tone guard: detect typical warm skin ratio so faces stay natural
+                    // Flagship split-tone: subtle cool shadows + golden warm highlights
+                    if (cinemaSplit) {
+                        val sW = (1f - lum) * (1f - lum)
+                        val hW = lum * lum
+                        b += sW * 0.045f
+                        r += hW * 0.040f
+                        g += hW * 0.015f
+                    }
+
+                    // Skin-tone guard keeps faces luminous and natural instead of neon orange
                     val isSkin = mood.skinProtect &&
-                        r > 0.25f && r > g && g > b &&
-                        (r - g) > 0.04f && (r - b) > 0.10f &&
-                        (r - b) < 0.55f
+                        r > 0.22f && r > g && g > b &&
+                        (r - g) > 0.035f && (r - b) > 0.09f &&
+                        (r - b) < 0.56f
 
                     val maxC = max(r, max(g, b))
                     val minC = min(r, min(g, b))
                     val curSat = maxC - minC
                     val vibBoost = vibrance * (1f - curSat) * (if (isSkin) 0.35f else 1f)
                     val finalSat = (sat + vibBoost).let {
-                        if (isSkin && it > 1.08f) 1.08f + (it - 1.08f) * 0.3f else it
+                        if (isSkin && it > 1.07f) 1.07f + (it - 1.07f) * 0.28f else it
                     }
                     r = lum + (r - lum) * finalSat
                     g = lum + (g - lum) * finalSat
                     b = lum + (b - lum) * finalSat
                 }
 
-                // Optical vignette
                 if (vignetteAmt > 0.005f) {
                     val dx = x - cx
                     val dNorm = (dx * dx + dySq) * invMaxDistSq
-                    val vig = (1f - vignetteAmt * dNorm * dNorm * 1.15f).coerceIn(0.28f, 1f)
+                    val vig = (1f - vignetteAmt * dNorm * dNorm * 1.15f).coerceIn(0.26f, 1f)
                     r *= vig; g *= vig; b *= vig
                 }
 
-                // Organic film grain
                 if (grainAmt > 0.005f) {
                     rng = (rng * 1664525L + 1013904223L) and 0xFFFFFFFFL
                     val noise = (((rng shr 16) and 0xFF) / 255f - 0.5f) * grainAmt * 0.22f
@@ -129,9 +137,8 @@ object ColorScienceEngine {
             }
         }
 
-        // Fast optional luminance sharpening (subtle micro-contrast)
-        val finalPixels = if (params.sharpness > 0.04f) {
-            applySharpen(pixels, w, h, (params.sharpness * 0.55f).coerceIn(0f, 0.65f))
+        val finalPixels = if (!isLivePreview && params.sharpness > 0.04f) {
+            applySharpen(pixels, w, h, (params.sharpness * 0.58f).coerceIn(0f, 0.68f))
         } else {
             pixels
         }

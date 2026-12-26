@@ -12,6 +12,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.CameraMoodApp
 import com.example.cameramood.data.CameraSettings
+import com.example.cameramood.engine.BeautyParams
+import com.example.cameramood.engine.BeautyRetouchEngine
 import com.example.cameramood.engine.CameraMoodEngine
 import com.example.cameramood.engine.ColorScienceEngine
 import com.example.cameramood.model.AspectRatioOption
@@ -40,6 +42,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
@@ -100,6 +103,18 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     private val _bokehStyle = MutableStateFlow(BokehStyle.CREAMY)
     val bokehStyle: StateFlow<BokehStyle> = _bokehStyle.asStateFlow()
 
+    private val _studioLight = MutableStateFlow(false)
+    val studioLight: StateFlow<Boolean> = _studioLight.asStateFlow()
+
+    private val _focusBackground = MutableStateFlow(false)
+    val focusBackground: StateFlow<Boolean> = _focusBackground.asStateFlow()
+
+    private val _beauty = MutableStateFlow(BeautyParams())
+    val beauty: StateFlow<BeautyParams> = _beauty.asStateFlow()
+
+    private val _livePreviewBitmap = MutableStateFlow<Bitmap?>(null)
+    val livePreviewBitmap: StateFlow<Bitmap?> = _livePreviewBitmap.asStateFlow()
+
     private val _pro = MutableStateFlow(ProControlsState())
     val pro: StateFlow<ProControlsState> = _pro.asStateFlow()
 
@@ -131,14 +146,74 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         refreshGallery()
+        engine.liveFrameListener = { frame -> processLiveFrame(frame) }
         viewModelScope.launch {
             settings.collect { s ->
-                MoodProfile.entries.firstOrNull { it.id == s.defaultMoodId }?.let {
-                    if (_recentPhotos.value.isEmpty() && _mode.value == CameraMode.PHOTO) {
-                        // Sync initial default mood once
-                    }
-                }
+                engine.setLiveMirror(s.mirrorFrontCamera)
             }
+        }
+    }
+
+    val isLiveEffectActive: Boolean
+        get() = _mode.value == CameraMode.PORTRAIT ||
+            _beauty.value.isActive ||
+            _mood.value != MoodProfile.IPHONE_NATURAL ||
+            _studioLight.value
+
+    private fun syncLivePipelineFlag() {
+        val active = isLiveEffectActive
+        engine.livePipelineEnabled = active
+        if (!active) {
+            _livePreviewBitmap.value = null
+            bokehEngine.resetLiveTemporalState()
+        }
+    }
+
+    private fun processLiveFrame(frame: Bitmap) {
+        if (!isLiveEffectActive) {
+            frame.recycle()
+            return
+        }
+        try {
+            val curMode = _mode.value
+            val curMood = _mood.value
+            val curBeauty = _beauty.value
+            val curAperture = _apertureF.value
+            val curStyle = _bokehStyle.value
+            val curStudio = _studioLight.value
+            val curInvert = _focusBackground.value
+
+            val afterBeauty = if (curBeauty.isActive) {
+                BeautyRetouchEngine.applyBeauty(frame, curBeauty, isPreview = true)
+            } else frame
+            if (afterBeauty !== frame) frame.recycle()
+
+            val afterBokeh = if (curMode == CameraMode.PORTRAIT || curStudio) {
+                runBlocking {
+                    bokehEngine.applyPortraitBokeh(
+                        src = afterBeauty,
+                        apertureF = if (curMode == CameraMode.PORTRAIT) curAperture else 14f,
+                        style = curStyle,
+                        studioLight = curStudio,
+                        invertFocusToBackground = curInvert,
+                        isLivePreview = true
+                    )
+                }
+            } else afterBeauty
+            if (afterBokeh !== afterBeauty) afterBeauty.recycle()
+
+            val graded = if (curMood != MoodProfile.IPHONE_NATURAL || curStudio) {
+                ColorScienceEngine.applyAdjustments(
+                    afterBokeh,
+                    EditParams(mood = curMood, studioLight = curStudio),
+                    isLivePreview = true
+                )
+            } else afterBokeh
+            if (graded !== afterBokeh) afterBokeh.recycle()
+
+            _livePreviewBitmap.value = graded
+        } catch (_: Exception) {
+            runCatching { frame.recycle() }
         }
     }
 
@@ -155,10 +230,12 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             CameraMode.PRO -> _pro.update { it.copy(manualEnabled = true) }
             else -> _pro.update { it.copy(manualEnabled = false) }
         }
+        syncLivePipelineFlag()
     }
 
     fun setMood(profile: MoodProfile) {
         _mood.value = profile
+        syncLivePipelineFlag()
     }
 
     fun cycleFlash() {
@@ -190,6 +267,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     fun toggleCameraFacing() {
         _isFrontCamera.value = !_isFrontCamera.value
         _selectedFocal.value = VIVO_IPHONE_FOCAL_PRESETS[1]
+        bokehEngine.resetLiveTemporalState()
     }
 
     fun selectFocal(preset: FocalPreset) {
@@ -203,11 +281,25 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setAperture(f: Float) {
-        _apertureF.value = f.coerceIn(1.2f, 16f)
+        _apertureF.value = f.coerceIn(1.2f, 14f)
     }
 
     fun setBokehStyle(style: BokehStyle) {
         _bokehStyle.value = style
+    }
+
+    fun toggleStudioLight() {
+        _studioLight.value = !_studioLight.value
+        syncLivePipelineFlag()
+    }
+
+    fun toggleFocusBackground() {
+        _focusBackground.value = !_focusBackground.value
+    }
+
+    fun updateBeauty(transform: (BeautyParams) -> BeautyParams) {
+        _beauty.value = transform(_beauty.value)
+        syncLivePipelineFlag()
     }
 
     fun updatePro(transform: (ProControlsState) -> ProControlsState) {
@@ -297,10 +389,27 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 } else baseBitmap
 
-                val usePortraitSoftware = currentMode == CameraMode.PORTRAIT && !caps.supportsHardwareBokeh
-                val afterBokeh = if (usePortraitSoftware) {
-                    bokehEngine.applyPortraitBokeh(aspectCropped, curAperture, curBokehStyle)
+                val curBeauty = _beauty.value
+                val curStudio = _studioLight.value
+                val curInvert = _focusBackground.value
+
+                val afterBeauty = if (curBeauty.isActive) {
+                    withContext(Dispatchers.Default) {
+                        BeautyRetouchEngine.applyBeauty(aspectCropped, curBeauty, isPreview = false)
+                    }
                 } else aspectCropped
+
+                val usePortraitSoftware = currentMode == CameraMode.PORTRAIT || curStudio
+                val afterBokeh = if (usePortraitSoftware) {
+                    bokehEngine.applyPortraitBokeh(
+                        src = afterBeauty,
+                        apertureF = if (currentMode == CameraMode.PORTRAIT) curAperture else 14f,
+                        style = curBokehStyle,
+                        studioLight = curStudio,
+                        invertFocusToBackground = curInvert,
+                        isLivePreview = false
+                    )
+                } else afterBeauty
 
                 val autoEdit = EditParams(
                     mood = curMood,
@@ -308,15 +417,21 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                     brilliance = if (currentMode == CameraMode.HDR) 0.28f else 0.08f,
                     highlights = if (currentMode == CameraMode.HDR) 0.35f else 0.12f,
                     shadows = if (currentMode == CameraMode.HDR || currentMode == CameraMode.NIGHT) 0.32f else 0.08f,
-                    sharpness = if (currentMode == CameraMode.STREET) 0.32f else 0.18f,
+                    sharpness = if (currentMode == CameraMode.STREET) 0.34f else 0.20f,
                     bokehEnabled = currentMode == CameraMode.PORTRAIT,
                     apertureF = curAperture,
                     bokehStyle = curBokehStyle,
+                    studioLight = curStudio,
+                    focusBackground = curInvert,
+                    beautySmooth = curBeauty.smooth,
+                    beautyRadiance = curBeauty.radiance,
+                    beautyEvenTone = curBeauty.evenTone,
+                    beautyClarity = curBeauty.clarity,
                     exifFrameEnabled = curSettings.exifFrameByDefault
                 )
 
                 val graded = withContext(Dispatchers.Default) {
-                    ColorScienceEngine.applyAdjustments(afterBokeh, autoEdit)
+                    ColorScienceEngine.applyAdjustments(afterBokeh, autoEdit, isLivePreview = false)
                 }
 
                 val exif = ExifMetadata(
@@ -335,8 +450,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 } else graded
 
-                val saved = storage.saveBitmapToAppAndGallery(finalBmp, exif, saveToGallery = true)
-                if (afterBokeh !== aspectCropped) afterBokeh.recycle()
+                storage.saveBitmapToAppAndGallery(finalBmp, exif, saveToGallery = true)
+                if (afterBeauty !== aspectCropped) afterBeauty.recycle()
+                if (afterBokeh !== afterBeauty) afterBokeh.recycle()
                 if (graded !== finalBmp) graded.recycle()
                 if (finalBmp !== aspectCropped) finalBmp.recycle()
 
@@ -425,10 +541,25 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             delay(40)
             _editor.update { it.copy(isProcessing = true) }
             val result = withContext(Dispatchers.Default) {
-                val afterBokeh = if (nextParams.bokehEnabled) {
-                    bokehEngine.applyPortraitBokeh(base, nextParams.apertureF, nextParams.bokehStyle)
-                } else base
-                val graded = ColorScienceEngine.applyAdjustments(afterBokeh, nextParams)
+                val bp = BeautyParams(
+                    smooth = nextParams.beautySmooth,
+                    radiance = nextParams.beautyRadiance,
+                    evenTone = nextParams.beautyEvenTone,
+                    clarity = nextParams.beautyClarity
+                )
+                val afterBeauty = if (bp.isActive) BeautyRetouchEngine.applyBeauty(base, bp, isPreview = false) else base
+                val afterBokeh = if (nextParams.bokehEnabled || nextParams.studioLight) {
+                    bokehEngine.applyPortraitBokeh(
+                        src = afterBeauty,
+                        apertureF = if (nextParams.bokehEnabled) nextParams.apertureF else 14f,
+                        style = nextParams.bokehStyle,
+                        studioLight = nextParams.studioLight,
+                        invertFocusToBackground = nextParams.focusBackground,
+                        isLivePreview = false
+                    )
+                } else afterBeauty
+                if (afterBeauty !== base && afterBokeh !== afterBeauty) afterBeauty.recycle()
+                val graded = ColorScienceEngine.applyAdjustments(afterBokeh, nextParams, isLivePreview = false)
                 if (afterBokeh !== base) afterBokeh.recycle()
                 val exif = current.sourcePhoto?.exif ?: ExifMetadata()
                 if (nextParams.exifFrameEnabled) {

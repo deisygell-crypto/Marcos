@@ -207,8 +207,9 @@ fun DarkroomEditorScreen(
                 containerColor = MoodCharcoal
             ) {
                 Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("الأنماط") })
-                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("العزل والإطار") })
-                Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("التعديلات") })
+                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("العزل") })
+                Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("التجميل") })
+                Tab(selected = tab == 3, onClick = { tab = 3 }, text = { Text("التعديلات") })
             }
 
             Box(
@@ -324,6 +325,16 @@ fun DarkroomEditorScreen(
                                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
+                                        FilterChip(
+                                            selected = state.params.studioLight,
+                                            onClick = { onUpdateParams { it.copy(studioLight = !it.studioLight) } },
+                                            label = { Text("إضاءة استوديو") }
+                                        )
+                                        FilterChip(
+                                            selected = state.params.focusBackground,
+                                            onClick = { onUpdateParams { it.copy(focusBackground = !it.focusBackground) } },
+                                            label = { Text(if (state.params.focusBackground) "تركيز: خلفية" else "تركيز: شخص") }
+                                        )
                                         BokehStyle.entries.forEach { st ->
                                             FilterChip(
                                                 selected = state.params.bokehStyle == st,
@@ -358,6 +369,20 @@ fun DarkroomEditorScreen(
                     }
 
                     2 -> {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            item { AdjustSlider("تنعيم البشرة الطبيعي (YCbCr)", state.params.beautySmooth, 0f..1f) { v -> onUpdateParams { it.copy(beautySmooth = v) } } }
+                            item { AdjustSlider("إشراقة الوجه (Radiance)", state.params.beautyRadiance, 0f..1f) { v -> onUpdateParams { it.copy(beautyRadiance = v) } } }
+                            item { AdjustSlider("توحيد اللون الصحي (Even Tone)", state.params.beautyEvenTone, 0f..1f) { v -> onUpdateParams { it.copy(beautyEvenTone = v) } } }
+                            item { AdjustSlider("وضوح العيون والشعر (Clarity)", state.params.beautyClarity, 0f..1f) { v -> onUpdateParams { it.copy(beautyClarity = v) } } }
+                        }
+                    }
+
+                    3 -> {
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxSize()

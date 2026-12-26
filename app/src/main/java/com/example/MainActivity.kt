@@ -119,6 +119,10 @@ private fun CameraMoodRoot(viewModel: CameraViewModel) {
     val currentZoom by viewModel.currentZoom.collectAsStateWithLifecycle()
     val apertureF by viewModel.apertureF.collectAsStateWithLifecycle()
     val bokehStyle by viewModel.bokehStyle.collectAsStateWithLifecycle()
+    val studioLight by viewModel.studioLight.collectAsStateWithLifecycle()
+    val focusBackground by viewModel.focusBackground.collectAsStateWithLifecycle()
+    val beauty by viewModel.beauty.collectAsStateWithLifecycle()
+    val livePreviewBitmap by viewModel.livePreviewBitmap.collectAsStateWithLifecycle()
     val pro by viewModel.pro.collectAsStateWithLifecycle()
     val capabilities by viewModel.capabilities.collectAsStateWithLifecycle()
     val isCapturing by viewModel.isCapturing.collectAsStateWithLifecycle()
@@ -184,6 +188,10 @@ private fun CameraMoodRoot(viewModel: CameraViewModel) {
                         currentZoom = currentZoom,
                         apertureF = apertureF,
                         bokehStyle = bokehStyle,
+                        studioLight = studioLight,
+                        focusBackground = focusBackground,
+                        beauty = beauty,
+                        livePreviewBitmap = livePreviewBitmap,
                         pro = pro,
                         capabilities = capabilities,
                         isCapturing = isCapturing,
@@ -199,6 +207,9 @@ private fun CameraMoodRoot(viewModel: CameraViewModel) {
                         onZoomChanged = viewModel::updateZoomFromCamera,
                         onSetAperture = viewModel::setAperture,
                         onSetBokehStyle = viewModel::setBokehStyle,
+                        onToggleStudioLight = viewModel::toggleStudioLight,
+                        onToggleFocusBackground = viewModel::toggleFocusBackground,
+                        onUpdateBeauty = viewModel::updateBeauty,
                         onUpdatePro = viewModel::updatePro,
                         onCapabilitiesUpdated = viewModel::updateCapabilities,
                         onCapture = viewModel::capturePhoto,

@@ -58,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -71,7 +72,12 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.rememberAsyncImagePainter
 import com.example.cameramood.data.CameraSettings
+import com.example.cameramood.engine.BeautyParams
 import com.example.cameramood.engine.CameraMoodEngine
+import android.graphics.Bitmap
+import androidx.compose.material.icons.outlined.CenterFocusStrong
+import androidx.compose.material.icons.outlined.FaceRetouchingNatural
+import androidx.compose.material.icons.outlined.LightMode
 import com.example.cameramood.model.AspectRatioOption
 import com.example.cameramood.model.BokehStyle
 import com.example.cameramood.model.CameraMode
@@ -109,6 +115,10 @@ fun CameraScreen(
     currentZoom: Float,
     apertureF: Float,
     bokehStyle: BokehStyle,
+    studioLight: Boolean,
+    focusBackground: Boolean,
+    beauty: BeautyParams,
+    livePreviewBitmap: Bitmap?,
     pro: ProControlsState,
     capabilities: HardwareCapabilities,
     isCapturing: Boolean,
@@ -124,6 +134,9 @@ fun CameraScreen(
     onZoomChanged: (Float) -> Unit,
     onSetAperture: (Float) -> Unit,
     onSetBokehStyle: (BokehStyle) -> Unit,
+    onToggleStudioLight: () -> Unit,
+    onToggleFocusBackground: () -> Unit,
+    onUpdateBeauty: ((BeautyParams) -> BeautyParams) -> Unit,
     onUpdatePro: ((ProControlsState) -> ProControlsState) -> Unit,
     onCapabilitiesUpdated: (HardwareCapabilities) -> Unit,
     onCapture: () -> Unit,
@@ -142,6 +155,7 @@ fun CameraScreen(
 
     var cameraReady by remember { mutableStateOf(false) }
     var showMoodStrip by remember { mutableStateOf(false) }
+    var showBeautyPanel by remember { mutableStateOf(false) }
     var focusPoint by remember { mutableStateOf<Pair<Float, Float>?>(null) }
     var showFlashOverlay by remember { mutableStateOf(false) }
     var targetZoom by remember { mutableFloatStateOf(1f) }
@@ -256,22 +270,46 @@ fun CameraScreen(
                 }
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Surface(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable { showMoodStrip = !showMoodStrip }
+                        .clickable {
+                            showBeautyPanel = !showBeautyPanel
+                            if (showBeautyPanel) showMoodStrip = false
+                        }
+                        .testTag("cam_beauty_toggle"),
+                    color = if (showBeautyPanel || beauty.isActive) MoodZeissBlue.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.1f),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(0.8.dp, if (showBeautyPanel || beauty.isActive) MoodZeissBlue else Color.White.copy(alpha = 0.2f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(Icons.Outlined.FaceRetouchingNatural, contentDescription = "تجميل", tint = Color.White, modifier = Modifier.size(16.dp))
+                        Text("تجميل", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                Surface(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            showMoodStrip = !showMoodStrip
+                            if (showMoodStrip) showBeautyPanel = false
+                        }
                         .testTag("cam_mood_toggle"),
                     color = if (showMoodStrip) MoodGold.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.1f),
                     shape = RoundedCornerShape(10.dp),
                     border = BorderStroke(0.8.dp, if (showMoodStrip) MoodGold else Color.White.copy(alpha = 0.2f))
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = MoodGold, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = MoodGold, modifier = Modifier.size(15.dp))
                         Text(mood.labelAr, color = Color.White, style = MaterialTheme.typography.labelMedium)
                     }
                 }
@@ -353,13 +391,35 @@ fun CameraScreen(
                     modifier = Modifier.fillMaxSize()
                 )
 
-                // Subtle color mood preview veil so users feel the selected Photographic Style live
-                if (mood != MoodProfile.IPHONE_NATURAL && mood != MoodProfile.MONO_CLASSIC) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(mood.previewColor.copy(alpha = 0.055f))
+                // REAL-TIME processed camera frame (Live Bokeh + Live Beauty + Live Color Mood!)
+                if (livePreviewBitmap != null) {
+                    Image(
+                        bitmap = livePreviewBitmap.asImageBitmap(),
+                        contentDescription = "معاينة حية معالجة",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
                     )
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(10.dp),
+                        color = Color.Black.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF22C55E))
+                            )
+                            Text("معاينة حية", color = Color.White, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
                 }
 
                 CompositionGridOverlay(gridMode = settings.gridMode)
@@ -462,7 +522,26 @@ fun CameraScreen(
             }
         }
 
-        // Contextual Portrait Aperture Panel
+        // Live Beauty & Skin Smoothing Drawer
+        AnimatedVisibility(visible = showBeautyPanel) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                color = Color(0xFF10141E),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(0.8.dp, MoodZeissBlue.copy(alpha = 0.45f))
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    LiveBeautySlider("تنعيم البشرة", beauty.smooth) { v -> onUpdateBeauty { it.copy(smooth = v) } }
+                    LiveBeautySlider("إشراقة الوجه", beauty.radiance) { v -> onUpdateBeauty { it.copy(radiance = v) } }
+                    LiveBeautySlider("توحيد اللون", beauty.evenTone) { v -> onUpdateBeauty { it.copy(evenTone = v) } }
+                    LiveBeautySlider("وضوح العين والشعر", beauty.clarity) { v -> onUpdateBeauty { it.copy(clarity = v) } }
+                }
+            }
+        }
+
+        // Contextual Portrait Aperture Panel (ALL updates live inside viewfinder!)
         AnimatedVisibility(visible = mode == CameraMode.PORTRAIT) {
             Column(
                 modifier = Modifier
@@ -475,7 +554,7 @@ fun CameraScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("قوة العزل (فتحة العدسة)", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium)
+                    Text("قوة العزل المباشر (فتحة العدسة)", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium)
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         Text(
                             text = "f/${"%.1f".format(Locale.US, apertureF)}",
@@ -499,6 +578,19 @@ fun CameraScreen(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    FilterChip(
+                        selected = studioLight,
+                        onClick = onToggleStudioLight,
+                        leadingIcon = { Icon(Icons.Outlined.LightMode, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                        label = { Text("إضاءة استوديو", fontSize = 11.sp) },
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MoodGold.copy(alpha = 0.25f))
+                    )
+                    FilterChip(
+                        selected = focusBackground,
+                        onClick = onToggleFocusBackground,
+                        leadingIcon = { Icon(Icons.Outlined.CenterFocusStrong, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                        label = { Text(if (focusBackground) "تركيز: خلفية" else "تركيز: شخص", fontSize = 11.sp) }
+                    )
                     BokehStyle.entries.forEach { st ->
                         FilterChip(
                             selected = bokehStyle == st,
@@ -682,6 +774,34 @@ fun CameraScreen(
                     modifier = Modifier.size(26.dp)
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun LiveBeautySlider(label: String, value: Float, onChange: (Float) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = label,
+            color = Color.White.copy(alpha = 0.85f),
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.width(86.dp)
+        )
+        Slider(
+            value = value,
+            onValueChange = onChange,
+            valueRange = 0f..1f,
+            colors = SliderDefaults.colors(thumbColor = MoodZeissBlue, activeTrackColor = MoodZeissBlue),
+            modifier = Modifier.weight(1f).height(26.dp)
+        )
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Text(
+                text = "${(value * 100).toInt()}%",
+                color = if (value > 0.02f) MoodGold else Color.White.copy(alpha = 0.5f),
+                fontFamily = MonoOpticsFamily,
+                fontSize = 10.sp,
+                modifier = Modifier.width(30.dp)
+            )
         }
     }
 }

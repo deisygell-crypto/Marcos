@@ -1,21 +1,26 @@
 package com.example.cameramood.engine
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Matrix
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CaptureRequest
+import android.util.Size
 import androidx.annotation.OptIn
 import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.camera2.interop.Camera2Interop
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
-import androidx.camera.core.AspectRatio
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.extensions.ExtensionMode
 import androidx.camera.extensions.ExtensionsManager
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -29,21 +34,37 @@ import com.example.cameramood.model.HardwareCapabilities
 import com.example.cameramood.model.ProControlsState
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.File
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
- * Real CameraX + Camera2 Pro Engine:
- * - Queries vendor extensions (BOKEH, HDR, NIGHT, FACE_RETOUCH) when exposed by the OEM ROM
- * - Applies true Camera2Interop manual ISO / Shutter Speed / AWB controls in Pro mode
- * - Supports tap-to-focus + AE lock, EV exposure bias, zoom, torch, flash, lens switching
+ * Upgraded CameraX + Camera2 Pro Engine with REAL-TIME live frame analysis stream!
+ * - Feeds RGBA frames directly into PortraitBokehEngine + BeautyRetouchEngine + ColorScienceEngine
+ *   so users SEE exact bokeh blur, beauty smoothing & color mood LIVE before capturing!
+ * - Keeps full-resolution MAXIMIZE_QUALITY ImageCapture for crisp saved photos.
  */
 class CameraMoodEngine(private val context: Context) {
     private var provider: ProcessCameraProvider? = null
     private var extManager: ExtensionsManager? = null
     private var boundCamera: Camera? = null
     private var imageCapture: ImageCapture? = null
+    private val analysisExecutor = Executors.newSingleThreadExecutor()
+    private val isProcessingLiveFrame = AtomicBoolean(false)
+
+    @Volatile
+    var liveFrameListener: ((Bitmap) -> Unit)? = null
+
+    @Volatile
+    var livePipelineEnabled: Boolean = false
+
+    @Volatile
+    private var currentIsFront: Boolean = false
+
+    @Volatile
+    private var currentMirrorFront: Boolean = true
 
     suspend fun ensureInitialized(): Boolean = runCatching {
         if (provider == null) {
@@ -54,6 +75,10 @@ class CameraMoodEngine(private val context: Context) {
         }
         provider != null
     }.getOrDefault(false)
+
+    fun setLiveMirror(mirrorFront: Boolean) {
+        currentMirrorFront = mirrorFront
+    }
 
     @OptIn(ExperimentalCamera2Interop::class)
     fun probeCapabilities(isFront: Boolean): HardwareCapabilities {
@@ -127,12 +152,14 @@ class CameraMoodEngine(private val context: Context) {
     ): HardwareCapabilities {
         val p = provider ?: return HardwareCapabilities()
         p.unbindAll()
+        currentIsFront = isFront
 
         val baseSelector = if (isFront) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
         val ext = extManager
+        // Prefer our real-time software Portrait bokeh + beauty pipeline in Portrait mode so the
+        // user can adjust f-stop & beauty LIVE before shooting!
         val targetExtension = when {
-            !preferHwExtensions || pro.manualEnabled -> ExtensionMode.NONE
-            mode == CameraMode.PORTRAIT && ext?.isExtensionAvailable(baseSelector, ExtensionMode.BOKEH) == true -> ExtensionMode.BOKEH
+            !preferHwExtensions || pro.manualEnabled || mode == CameraMode.PORTRAIT -> ExtensionMode.NONE
             mode == CameraMode.HDR && ext?.isExtensionAvailable(baseSelector, ExtensionMode.HDR) == true -> ExtensionMode.HDR
             mode == CameraMode.NIGHT && ext?.isExtensionAvailable(baseSelector, ExtensionMode.NIGHT) == true -> ExtensionMode.NIGHT
             else -> ExtensionMode.NONE
@@ -164,7 +191,6 @@ class CameraMoodEngine(private val context: Context) {
                 }
             )
 
-        // Apply true Camera2 manual parameters in Pro mode when extensions aren't locking AE
         if (targetExtension == ExtensionMode.NONE && pro.manualEnabled) {
             val prevC2 = Camera2Interop.Extender(previewBuilder)
             val capC2 = Camera2Interop.Extender(captureBuilder)
@@ -194,11 +220,33 @@ class CameraMoodEngine(private val context: Context) {
         val cap = captureBuilder.build()
         imageCapture = cap
 
+        // Real-time RGBA ImageAnalysis stream for live Bokeh / Beauty / Mood viewfinder
+        val analysisRes = ResolutionSelector.Builder()
+            .setAspectRatioStrategy(arStrategy)
+            .setResolutionStrategy(ResolutionStrategy(Size(640, 480), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
+            .build()
+        val analysis = ImageAnalysis.Builder()
+            .setResolutionSelector(analysisRes)
+            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+            .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+            .build()
+
+        analysis.setAnalyzer(analysisExecutor) { imageProxy ->
+            handleLiveFrame(imageProxy)
+        }
+
         val cam = runCatching {
-            p.bindToLifecycle(lifecycleOwner, selector, preview, cap)
+            if (targetExtension == ExtensionMode.NONE) {
+                p.bindToLifecycle(lifecycleOwner, selector, preview, cap, analysis)
+            } else {
+                p.bindToLifecycle(lifecycleOwner, selector, preview, cap)
+            }
         }.getOrElse {
-            // Safe fallback without vendor extension if OEM ROM rejects binding combo
-            p.bindToLifecycle(lifecycleOwner, baseSelector, preview, cap)
+            runCatching {
+                p.bindToLifecycle(lifecycleOwner, baseSelector, preview, cap, analysis)
+            }.getOrElse {
+                p.bindToLifecycle(lifecycleOwner, baseSelector, preview, cap)
+            }
         }
         boundCamera = cam
 
@@ -206,12 +254,37 @@ class CameraMoodEngine(private val context: Context) {
             if (zs != null) onZoomChanged(zs.zoomRatio)
         }
 
-        // Apply EV bias when AE is active
         if (!pro.manualEnabled) {
             applyExposureBias(pro.evBias)
         }
 
         return probeCapabilities(isFront)
+    }
+
+    private fun handleLiveFrame(proxy: ImageProxy) {
+        val listener = liveFrameListener
+        if (!livePipelineEnabled || listener == null || !isProcessingLiveFrame.compareAndSet(false, true)) {
+            proxy.close()
+            return
+        }
+        try {
+            val bmp = proxy.toBitmap()
+            val rot = proxy.imageInfo.rotationDegrees
+            val m = Matrix()
+            if (rot != 0) m.postRotate(rot.toFloat())
+            if (currentIsFront && currentMirrorFront) m.postScale(-1f, 1f)
+            val oriented = if (m.isIdentity) bmp else {
+                Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true).also {
+                    if (it !== bmp) bmp.recycle()
+                }
+            }
+            listener(oriented)
+        } catch (_: Exception) {
+            // Skip dropped frame safely
+        } finally {
+            proxy.close()
+            isProcessingLiveFrame.set(false)
+        }
     }
 
     fun setZoomRatio(ratio: Float) {
