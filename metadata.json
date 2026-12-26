@@ -1,6 +1,6 @@
 {
-  "name": "NetPulse",
-  "description": "محلل وبروكسي HTTP/HTTPS احترافي بدون روت بأسلوب Reqable وBurp Suite: VpnService مع اختيار تطبيق محدد، فك تشفير HTTPS بشهادة CA محلية حقيقية، Repeater، قواعد Rewrite وBreakpoint، تحليل DNS/SNI، فك التشفير، وتصدير cURL/Python/HAR.",
+  "name": "كاميرة مود",
+  "description": "كاميرة مود (Camera Mood): تطبيق تصوير احترافي حقيقي يجمع بين أناقة ألوان وبورتريه iPhone Pro Max وعدسات وأنماط Vivo Ultra Pro — مع CameraX/Camera2، امتدادات العزل والـ HDR والليلية، عزل بورتريه ذكي قابل للتعديل بعد التصوير، تحكم يدوي كامل، محرر صور متكامل، وإطار EXIF احترافي.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

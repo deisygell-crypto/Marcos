@@ -20,14 +20,13 @@ val ArabicBodyFamily = FontFamily(
     Font(R.font.ibm_plex_sans_arabic, FontWeight.Bold)
 )
 
-val MonoCodeFamily = FontFamily(
+val MonoOpticsFamily = FontFamily(
     Font(R.font.jetbrains_mono, FontWeight.Normal),
     Font(R.font.jetbrains_mono, FontWeight.Medium),
     Font(R.font.jetbrains_mono, FontWeight.Bold)
 )
 
-val NetPulseTypography = Typography(
-    displaySmall = TextStyle(fontFamily = CairoFamily, fontWeight = FontWeight.Bold, fontSize = 30.sp, lineHeight = 38.sp),
+val CameraMoodTypography = Typography(
     headlineMedium = TextStyle(fontFamily = CairoFamily, fontWeight = FontWeight.Bold, fontSize = 24.sp, lineHeight = 32.sp),
     headlineSmall = TextStyle(fontFamily = CairoFamily, fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 28.sp),
     titleLarge = TextStyle(fontFamily = CairoFamily, fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 25.sp),

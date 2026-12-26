@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "NetPulse"
+rootProject.name = "CameraMood"
 
 include(":app")

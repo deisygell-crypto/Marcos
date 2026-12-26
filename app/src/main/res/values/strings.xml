@@ -1,13 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">NetPulse</string>
-
-    <string name="nav_capture">الالتقاط</string>
-    <string name="nav_intercept">الاعتراض</string>
-    <string name="nav_repeater">المكرّر</string>
-    <string name="nav_tools">الأدوات</string>
-    <string name="nav_settings">الإعدادات</string>
-
-    <string name="notif_channel_name">خدمة NetPulse لالتقاط الشبكة</string>
-    <string name="notif_channel_desc">تشغيل بروكسي HTTP/HTTPS المحلي ومراقبة حزم الشبكة في الخلفية</string>
+    <string name="app_name">كاميرة مود</string>
+    <string name="camera_permission_title">إذن الكاميرا مطلوب</string>
+    <string name="camera_permission_desc">امنح كاميرة مود صلاحية الكاميرا لبدء التصوير الاحترافي والعزل والـ HDR مباشرة على جهازك.</string>
+    <string name="camera_permission_button">السماح بالكاميرا</string>
 </resources>
