@@ -18,6 +18,7 @@ enum class EngineStatus(val labelAr: String) {
     STOPPED("متوقف"),
     CONNECTING("جاري الاتصال..."),
     RUNNING("متصل ويعمل"),
+    RECONNECTING("إعادة الاتصال..."),
     ERROR("خطأ في الاتصال")
 }
 
@@ -85,6 +86,7 @@ class BotPollingManager(
             var offset = prefs.lastUpdateOffset
             var updatesCount = 0L
             var backoffMs = 1500L
+            var lastLoggedErrorAt = 0L
             val startedAt = System.currentTimeMillis()
 
             _telemetry.value = EngineTelemetry(
@@ -99,7 +101,7 @@ class BotPollingManager(
             try {
                 while (isActive) {
                     val startCall = System.currentTimeMillis()
-                    val res = api.getUpdates(prefs.botToken, offset, timeoutSeconds = 25)
+                    val res = api.getUpdates(prefs.botToken, offset, timeoutSeconds = 20)
                     val callMs = System.currentTimeMillis() - startCall
 
                     when (res) {
@@ -133,22 +135,38 @@ class BotPollingManager(
                         }
 
                         is ApiResult.Error -> {
+                            val now = System.currentTimeMillis()
                             if (res.errorCode == 401) {
                                 _telemetry.value = _telemetry.value.copy(
                                     status = EngineStatus.ERROR,
-                                    lastError = "توكن البوت غير صالح (401)"
+                                    lastError = "توكن البوت غير صالح (401) — يرجى تحديث التوكن"
                                 )
-                                repository.log(0L, "النظام", "ERROR", "تم إيقاف البوت: التوكن غير صالح")
+                                repository.log(0L, "النظام", "ERROR", "تم إيقاف البوت: التوكن غير صالح (401)")
                                 break
                             }
-                            val waitMs = if (res.retryAfterSeconds > 0) {
-                                res.retryAfterSeconds * 1000L + 500L
-                            } else {
-                                backoffMs.also { backoffMs = (backoffMs * 2).coerceAtMost(12_000L) }
+
+                            val friendlyError = when {
+                                res.errorCode == 409 -> "تعارض (409): نفس التوكن يعمل في النسخة الأولى أو جهاز آخر! أوقف النسخة الأخرى."
+                                res.errorCode == 429 -> "ضغط طلبات مؤقت (429) — انتظار ثم المتابعة..."
+                                res.message.contains("timeout", ignoreCase = true) ||
+                                    res.message.contains("timed out", ignoreCase = true) -> "تذبذب في الشبكة أو الـ VPN — جاري إعادة الاتصال..."
+                                res.message.contains("Unable to resolve host", ignoreCase = true) -> "لا يوجد اتصال بخوادم تلجرام — تحقق من الإنترنت أو الـ VPN"
+                                else -> "انقطع الاتصال مؤقتاً (${if (res.errorCode > 0) res.errorCode else "شبكة"}) — جاري إعادة المحاولة..."
+                            }
+
+                            if (now - lastLoggedErrorAt > 15_000L) {
+                                lastLoggedErrorAt = now
+                                repository.log(0L, "النظام", "ERROR", "تذبذب اتصال (${res.errorCode}): ${res.message}")
+                            }
+
+                            val waitMs = when {
+                                res.retryAfterSeconds > 0 -> res.retryAfterSeconds * 1000L + 500L
+                                res.errorCode == 409 -> 4_500L
+                                else -> backoffMs.also { backoffMs = (backoffMs * 2).coerceAtMost(10_000L) }
                             }
                             _telemetry.value = _telemetry.value.copy(
-                                status = EngineStatus.ERROR,
-                                lastError = "انقطع الاتصال مؤقتاً — إعادة المحاولة..."
+                                status = EngineStatus.RECONNECTING,
+                                lastError = friendlyError
                             )
                             delay(waitMs)
                         }

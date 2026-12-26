@@ -87,12 +87,13 @@ class GuardBotService : Service() {
                     val title = when (t.status) {
                         EngineStatus.RUNNING -> "🛡 درع تلجرام نشط — @${t.botUsername}"
                         EngineStatus.CONNECTING -> "⏳ جاري الاتصال بخوادم تلجرام..."
-                        EngineStatus.ERROR -> "🔄 إعادة الاتصال التلقائي جارية..."
+                        EngineStatus.RECONNECTING -> "🔄 جاري إعادة الاتصال تلقائياً..."
+                        EngineStatus.ERROR -> "⚠️ خطأ في اتصال البوت"
                         EngineStatus.STOPPED -> getString(R.string.notif_title_paused)
                     }
                     val body = when (t.status) {
                         EngineStatus.RUNNING -> "التحديثات: ${t.updatesReceived} | السرعة: ${t.lastPingMs}ms | يعمل حتى بعد إطفاء الشاشة"
-                        EngineStatus.ERROR -> t.lastError ?: "انقطع الاتصال — يتم الاستئناف تلقائياً"
+                        EngineStatus.RECONNECTING, EngineStatus.ERROR -> t.lastError ?: "انقطع الاتصال — يتم الاستئناف تلقائياً"
                         else -> "استضافة بوت حماية المجموعات والقنوات"
                     }
                     val nm = getSystemService(NotificationManager::class.java)
@@ -121,8 +122,7 @@ class GuardBotService : Service() {
         unregisterNetworkWatcher()
         if (!stoppedByUser) {
             // Unexpected OS kill: schedule rapid restart unless user explicitly stopped
-            val p = runCatching { app.pollingManager.isRunning }.getOrDefault(false)
-            if (p) scheduleRestart(applicationContext, 2000L)
+            scheduleRestart(applicationContext, 2000L)
         }
         releaseLocks()
         telemetryJob?.cancel()

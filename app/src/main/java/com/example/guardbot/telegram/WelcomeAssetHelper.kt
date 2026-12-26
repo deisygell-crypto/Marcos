@@ -23,13 +23,13 @@ object WelcomeAssetHelper {
         }
 
     fun getDefaultBannerFile(context: Context): File? {
-        val outFile = File(context.cacheDir, "guard_welcome_banner.jpg")
-        if (outFile.exists() && outFile.length() > 10_000L) return outFile
+        val outFile = File(context.cacheDir, "guard_bot_profile_v2.jpg")
+        if (outFile.exists() && outFile.length() > 5_000L) return outFile
         return runCatching {
-            val bmp = BitmapFactory.decodeResource(context.resources, R.drawable.img_welcome_banner)
+            val bmp = BitmapFactory.decodeResource(context.resources, R.drawable.img_bot_profile)
                 ?: return null
             FileOutputStream(outFile).use { fos ->
-                bmp.compress(Bitmap.CompressFormat.JPEG, 90, fos)
+                bmp.compress(Bitmap.CompressFormat.JPEG, 92, fos)
             }
             bmp.recycle()
             outFile

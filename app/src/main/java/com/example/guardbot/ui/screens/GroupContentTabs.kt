@@ -78,7 +78,7 @@ fun GroupWelcomeTab(
     var rulesText by remember(group.chatId, group.rulesText) { mutableStateOf(group.rulesText) }
     var farewellText by remember(group.chatId, group.farewellText) { mutableStateOf(group.farewellText) }
 
-    val previewBanner = if (LocalInspectionMode.current) painterResource(R.drawable.img_welcome_banner) else null
+    val previewBanner = if (LocalInspectionMode.current) painterResource(R.drawable.img_bot_profile) else null
 
     // Zero-permission Android Photo Picker
     val photoPicker = rememberLauncherForActivityResult(
@@ -111,14 +111,15 @@ fun GroupWelcomeTab(
                         Switch(checked = group.welcomeWithPhoto, onCheckedChange = { onUpdateGroup(group.copy(welcomeWithPhoto = it)) })
                     }
                     AsyncImage(
-                        model = group.welcomePhotoUri ?: R.drawable.img_welcome_banner,
+                        model = group.welcomePhotoUri ?: R.drawable.img_bot_profile,
                         contentDescription = "صورة الترحيب المختارة",
                         placeholder = previewBanner,
                         error = previewBanner,
                         contentScale = ContentScale.Crop,
+                        alignment = Alignment.TopCenter,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .aspectRatio(16f / 9f)
+                            .aspectRatio(4f / 3f)
                             .clip(RoundedCornerShape(14.dp))
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {

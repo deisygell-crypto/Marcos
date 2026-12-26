@@ -5,12 +5,14 @@ import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 data class BotUserInfo(
@@ -45,16 +47,21 @@ sealed class ApiResult<out T> {
 class TelegramApiClient {
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
 
+    private val photoFileIdCache = ConcurrentHashMap<String, String>()
+
     private val shortClient = OkHttpClient.Builder()
+        .protocols(listOf(Protocol.HTTP_1_1))
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
         .writeTimeout(25, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .build()
 
+    // HTTP/1.1 avoids stuck HTTP/2 streams on mobile data & VPNs during long-polling
     private val pollingClient = OkHttpClient.Builder()
+        .protocols(listOf(Protocol.HTTP_1_1))
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
+        .readTimeout(38, TimeUnit.SECONDS)
         .writeTimeout(15, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .build()
@@ -76,7 +83,7 @@ class TelegramApiClient {
     suspend fun getUpdates(
         token: String,
         offset: Long,
-        timeoutSeconds: Int = 25
+        timeoutSeconds: Int = 20
     ): ApiResult<JSONArray> = withContext(Dispatchers.IO) {
         val body = JSONObject().apply {
             put("offset", offset)
@@ -168,13 +175,56 @@ class TelegramApiClient {
         val payload = JSONObject().apply {
             put("chat_id", chatId)
             put("message_id", messageId)
-            put("caption", caption)
+            put("caption", caption.take(1024))
             if (parseMode.isNotEmpty()) put("parse_mode", parseMode)
             if (keyboard != null) {
                 put("reply_markup", buildInlineKeyboardJson(keyboard))
             }
         }
         return postJson(token, "editMessageCaption", payload) { true }
+    }
+
+    suspend fun sendPhotoWithCache(
+        token: String,
+        chatId: Long,
+        photoFile: File,
+        caption: String,
+        parseMode: String = "HTML",
+        replyToMessageId: Long? = null,
+        keyboard: List<List<InlineButton>>? = null
+    ): ApiResult<JSONObject> {
+        val cacheKey = "${token.hashCode()}:${photoFile.absolutePath}:${photoFile.lastModified()}:${photoFile.length()}"
+        val cachedFileId = photoFileIdCache[cacheKey]
+        if (!cachedFileId.isNullOrBlank()) {
+            val payload = JSONObject().apply {
+                put("chat_id", chatId)
+                put("photo", cachedFileId)
+                put("caption", caption.take(1024))
+                if (parseMode.isNotEmpty()) put("parse_mode", parseMode)
+                if (replyToMessageId != null && replyToMessageId > 0) {
+                    put("reply_to_message_id", replyToMessageId)
+                    put("allow_sending_without_reply", true)
+                }
+                if (!keyboard.isNullOrEmpty()) {
+                    put("reply_markup", buildInlineKeyboardJson(keyboard))
+                }
+            }
+            val fastRes = postJson(token, "sendPhoto", payload) { it.getJSONObject("result") }
+            if (fastRes is ApiResult.Success) return fastRes
+            // File ID may have expired or belonged to a different token — clear and upload fresh
+            photoFileIdCache.remove(cacheKey)
+        }
+        val uploadRes = sendPhotoFile(token, chatId, photoFile, caption, parseMode, replyToMessageId, keyboard)
+        if (uploadRes is ApiResult.Success) {
+            val photos = uploadRes.data.optJSONArray("photo")
+            val bestId = if (photos != null && photos.length() > 0) {
+                photos.optJSONObject(photos.length() - 1)?.optString("file_id").orEmpty()
+            } else ""
+            if (bestId.isNotBlank()) {
+                photoFileIdCache[cacheKey] = bestId
+            }
+        }
+        return uploadRes
     }
 
     suspend fun sendPhotoFile(

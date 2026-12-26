@@ -90,9 +90,10 @@ class BotCommandHandler(
                 return true
             }
             "الأوامر", "الاوامر", "/help" -> {
-                api.sendMessage(
-                    token, chatId,
-                    TelegramKeyboardBuilder.helpSectionText("main"),
+                engine.sendBotPhotoMessage(
+                    token = token,
+                    chatId = chatId,
+                    caption = TelegramKeyboardBuilder.helpSectionText("main"),
                     replyToMessageId = msgId,
                     keyboard = TelegramKeyboardBuilder.helpMenuKeyboard(if (role.level >= BotRole.ADMIN.level) chatId else null)
                 )
@@ -122,9 +123,10 @@ class BotCommandHandler(
 
         when (text) {
             "لوحة", "لوحه", "اعدادات", "الإعدادات", "الاعدادات", "/panel", "/settings" -> {
-                api.sendMessage(
-                    token, chatId,
-                    TelegramKeyboardBuilder.mainPanelText(group),
+                engine.sendBotPhotoMessage(
+                    token = token,
+                    chatId = chatId,
+                    caption = TelegramKeyboardBuilder.mainPanelText(group),
                     replyToMessageId = msgId,
                     keyboard = TelegramKeyboardBuilder.mainPanelKeyboard(group)
                 )
@@ -134,9 +136,10 @@ class BotCommandHandler(
                 val updated = group.copy(isActivated = true, activatedByUserId = userId)
                 repository.saveGroup(updated)
                 repository.log(chatId, group.title, "SYSTEM", "تفعيل الحماية بواسطة $userName", userId, userName)
-                api.sendMessage(
-                    token, chatId,
-                    "تم <b>تفعيل</b> الحماية في <b>${TelegramKeyboardBuilder.escapeHtml(group.title)}</b> بنجاح.\nالنظام معزول تماماً لهذه المجموعة ويعمل لمدير الجروب والمشرفين فقط.",
+                engine.sendBotPhotoMessage(
+                    token = token,
+                    chatId = chatId,
+                    caption = "🛡 تم <b>تفعيل</b> الحماية في <b>${TelegramKeyboardBuilder.escapeHtml(group.title)}</b> بنجاح.\nالنظام معزول تماماً لهذه المجموعة ويعمل لمدير الجروب والمشرفين فقط.",
                     replyToMessageId = msgId,
                     keyboard = TelegramKeyboardBuilder.mainPanelKeyboard(updated)
                 )

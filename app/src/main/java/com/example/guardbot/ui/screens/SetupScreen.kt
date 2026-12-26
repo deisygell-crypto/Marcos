@@ -73,7 +73,7 @@ fun SetupScreen(
     var token by remember { mutableStateOf("") }
     var ownerId by remember { mutableStateOf("") }
     var showToken by remember { mutableStateOf(false) }
-    val previewHero = if (LocalInspectionMode.current) painterResource(R.drawable.img_hero_shield) else null
+    val previewHero = if (LocalInspectionMode.current) painterResource(R.drawable.img_bot_profile) else null
 
     Box(
         modifier = Modifier
@@ -96,11 +96,12 @@ fun SetupScreen(
                     .clip(RoundedCornerShape(22.dp))
             ) {
                 AsyncImage(
-                    model = R.drawable.img_hero_shield,
-                    contentDescription = "شعار درع تلجرام للحماية",
+                    model = R.drawable.img_bot_profile,
+                    contentDescription = "صورة البوت الرسمية",
                     placeholder = previewHero,
                     error = previewHero,
                     contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter,
                     modifier = Modifier.fillMaxSize()
                 )
                 Box(

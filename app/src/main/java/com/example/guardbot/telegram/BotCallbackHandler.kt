@@ -104,6 +104,7 @@ class BotCallbackHandler(
                 token,
                 chatId,
                 messageId,
+                isPhotoMsg,
                 TelegramKeyboardBuilder.mainPanelText(updated),
                 TelegramKeyboardBuilder.mainPanelKeyboard(updated)
             )
@@ -129,10 +130,10 @@ class BotCallbackHandler(
                     return
                 }
                 api.answerCallbackQuery(token, cbId, "تم فتح الأوامر")
-                api.sendMessage(
-                    token,
-                    chatId,
-                    TelegramKeyboardBuilder.helpSectionText("main"),
+                engine.sendBotPhotoMessage(
+                    token = token,
+                    chatId = chatId,
+                    caption = TelegramKeyboardBuilder.helpSectionText("main"),
                     keyboard = TelegramKeyboardBuilder.helpMenuKeyboard(targetChatId)
                 )
             }
@@ -168,11 +169,11 @@ class BotCallbackHandler(
         }
 
         when (prefix) {
-            "p" -> handlePanelNav(cbId, parts.getOrNull(2) ?: "main", group, token, chatId, messageId)
-            "l" -> handleLockToggle(cbId, parts.getOrNull(2).orEmpty(), parts.getOrNull(3) ?: "locks1", group, token, chatId, messageId)
-            "f" -> handleFloodAction(cbId, parts, group, token, chatId, messageId)
-            "w" -> handleWarnAction(cbId, parts, group, token, chatId, messageId)
-            "wc" -> handleWelcomeAction(cbId, parts.getOrNull(2).orEmpty(), group, userId, userName, username, token, chatId, messageId)
+            "p" -> handlePanelNav(cbId, parts.getOrNull(2) ?: "main", group, token, chatId, messageId, isPhotoMsg)
+            "l" -> handleLockToggle(cbId, parts.getOrNull(2).orEmpty(), parts.getOrNull(3) ?: "locks1", group, token, chatId, messageId, isPhotoMsg)
+            "f" -> handleFloodAction(cbId, parts, group, token, chatId, messageId, isPhotoMsg)
+            "w" -> handleWarnAction(cbId, parts, group, token, chatId, messageId, isPhotoMsg)
+            "wc" -> handleWelcomeAction(cbId, parts.getOrNull(2).orEmpty(), group, userId, userName, username, token, chatId, messageId, isPhotoMsg)
             "fs" -> {
                 val op = parts.getOrNull(2).orEmpty()
                 val nextEnabled = when (op) {
@@ -183,13 +184,13 @@ class BotCallbackHandler(
                 val updated = group.copy(forceSubEnabled = nextEnabled)
                 repository.saveGroup(updated)
                 api.answerCallbackQuery(token, cbId, if (updated.forceSubEnabled) "🟢 تم تفعيل الاشتراك الإجباري" else "🔴 تم تعطيل الاشتراك الإجباري")
-                editOrSend(token, chatId, messageId, TelegramKeyboardBuilder.forceSubText(updated), TelegramKeyboardBuilder.forceSubKeyboard(updated))
+                editOrSend(token, chatId, messageId, isPhotoMsg, TelegramKeyboardBuilder.forceSubText(updated), TelegramKeyboardBuilder.forceSubKeyboard(updated))
             }
-            "fl" -> handleFiltersAction(cbId, parts.getOrNull(2).orEmpty(), group, token, chatId, messageId)
+            "fl" -> handleFiltersAction(cbId, parts.getOrNull(2).orEmpty(), group, token, chatId, messageId, isPhotoMsg)
             "h" -> {
                 val sec = parts.getOrNull(2) ?: "main"
                 api.answerCallbackQuery(token, cbId)
-                editOrSend(token, chatId, messageId, TelegramKeyboardBuilder.helpSectionText(sec), TelegramKeyboardBuilder.helpMenuKeyboard(targetChatId))
+                editOrSend(token, chatId, messageId, isPhotoMsg, TelegramKeyboardBuilder.helpSectionText(sec), TelegramKeyboardBuilder.helpMenuKeyboard(targetChatId))
             }
             else -> api.answerCallbackQuery(token, cbId)
         }
@@ -261,7 +262,8 @@ class BotCallbackHandler(
         g: GroupConfigEntity,
         token: String,
         chatId: Long,
-        messageId: Long
+        messageId: Long,
+        isPhotoMsg: Boolean
     ) {
         when (dest) {
             "close" -> {
@@ -273,55 +275,55 @@ class BotCallbackHandler(
                 repository.saveGroup(updated)
                 repository.log(g.chatId, g.title, "LOCK", "تفعيل الحماية بالأزرار")
                 api.answerCallbackQuery(token, cbId, "🟢 تم تفعيل البوت والحماية في هذه المجموعة")
-                editOrSend(token, chatId, messageId, TelegramKeyboardBuilder.mainPanelText(updated), TelegramKeyboardBuilder.mainPanelKeyboard(updated))
+                editOrSend(token, chatId, messageId, isPhotoMsg, TelegramKeyboardBuilder.mainPanelText(updated), TelegramKeyboardBuilder.mainPanelKeyboard(updated))
             }
             "disable_active" -> {
                 val updated = g.copy(isActivated = false)
                 repository.saveGroup(updated)
                 repository.log(g.chatId, g.title, "LOCK", "تعطيل الحماية بالأزرار")
                 api.answerCallbackQuery(token, cbId, "🔴 تم تعطيل البوت والحماية مؤقتاً")
-                editOrSend(token, chatId, messageId, TelegramKeyboardBuilder.mainPanelText(updated), TelegramKeyboardBuilder.mainPanelKeyboard(updated))
+                editOrSend(token, chatId, messageId, isPhotoMsg, TelegramKeyboardBuilder.mainPanelText(updated), TelegramKeyboardBuilder.mainPanelKeyboard(updated))
             }
             "toggle_active" -> {
                 val updated = g.copy(isActivated = !g.isActivated)
                 repository.saveGroup(updated)
                 repository.log(g.chatId, g.title, "LOCK", if (updated.isActivated) "تفعيل الحماية بالأزرار" else "تعطيل الحماية بالأزرار")
                 api.answerCallbackQuery(token, cbId, if (updated.isActivated) "🟢 تم تفعيل الحماية" else "🔴 تم تعطيل الحماية")
-                editOrSend(token, chatId, messageId, TelegramKeyboardBuilder.mainPanelText(updated), TelegramKeyboardBuilder.mainPanelKeyboard(updated))
+                editOrSend(token, chatId, messageId, isPhotoMsg, TelegramKeyboardBuilder.mainPanelText(updated), TelegramKeyboardBuilder.mainPanelKeyboard(updated))
             }
             "locks1" -> {
                 api.answerCallbackQuery(token, cbId)
-                editOrSend(token, chatId, messageId, TelegramKeyboardBuilder.locksPage1Text(g), TelegramKeyboardBuilder.locksPage1Keyboard(g))
+                editOrSend(token, chatId, messageId, isPhotoMsg, TelegramKeyboardBuilder.locksPage1Text(g), TelegramKeyboardBuilder.locksPage1Keyboard(g))
             }
             "locks2" -> {
                 api.answerCallbackQuery(token, cbId)
-                editOrSend(token, chatId, messageId, TelegramKeyboardBuilder.locksPage2Text(g), TelegramKeyboardBuilder.locksPage2Keyboard(g))
+                editOrSend(token, chatId, messageId, isPhotoMsg, TelegramKeyboardBuilder.locksPage2Text(g), TelegramKeyboardBuilder.locksPage2Keyboard(g))
             }
             "flood" -> {
                 api.answerCallbackQuery(token, cbId)
-                editOrSend(token, chatId, messageId, TelegramKeyboardBuilder.floodText(g), TelegramKeyboardBuilder.floodKeyboard(g))
+                editOrSend(token, chatId, messageId, isPhotoMsg, TelegramKeyboardBuilder.floodText(g), TelegramKeyboardBuilder.floodKeyboard(g))
             }
             "warns" -> {
                 api.answerCallbackQuery(token, cbId)
-                editOrSend(token, chatId, messageId, TelegramKeyboardBuilder.warnsText(g), TelegramKeyboardBuilder.warnsKeyboard(g))
+                editOrSend(token, chatId, messageId, isPhotoMsg, TelegramKeyboardBuilder.warnsText(g), TelegramKeyboardBuilder.warnsKeyboard(g))
             }
             "welcome" -> {
                 api.answerCallbackQuery(token, cbId)
-                editOrSend(token, chatId, messageId, TelegramKeyboardBuilder.welcomeText(g), TelegramKeyboardBuilder.welcomeKeyboard(g))
+                editOrSend(token, chatId, messageId, isPhotoMsg, TelegramKeyboardBuilder.welcomeText(g), TelegramKeyboardBuilder.welcomeKeyboard(g))
             }
             "forcesub" -> {
                 api.answerCallbackQuery(token, cbId)
-                editOrSend(token, chatId, messageId, TelegramKeyboardBuilder.forceSubText(g), TelegramKeyboardBuilder.forceSubKeyboard(g))
+                editOrSend(token, chatId, messageId, isPhotoMsg, TelegramKeyboardBuilder.forceSubText(g), TelegramKeyboardBuilder.forceSubKeyboard(g))
             }
             "filters" -> {
                 api.answerCallbackQuery(token, cbId)
                 val bw = repository.getBannedWords(g.chatId).size
                 val cr = repository.getCustomReplies(g.chatId).size
-                editOrSend(token, chatId, messageId, TelegramKeyboardBuilder.filtersText(g, bw, cr), TelegramKeyboardBuilder.filtersKeyboard(g))
+                editOrSend(token, chatId, messageId, isPhotoMsg, TelegramKeyboardBuilder.filtersText(g, bw, cr), TelegramKeyboardBuilder.filtersKeyboard(g))
             }
             "help" -> {
                 api.answerCallbackQuery(token, cbId)
-                editOrSend(token, chatId, messageId, TelegramKeyboardBuilder.helpSectionText("main"), TelegramKeyboardBuilder.helpMenuKeyboard(g.chatId))
+                editOrSend(token, chatId, messageId, isPhotoMsg, TelegramKeyboardBuilder.helpSectionText("main"), TelegramKeyboardBuilder.helpMenuKeyboard(g.chatId))
             }
             "lock_all" -> {
                 val updated = g.copy(lockAllChat = true)
@@ -329,7 +331,7 @@ class BotCallbackHandler(
                 api.setChatAllPermissions(token, g.chatId, canSend = false)
                 repository.log(g.chatId, g.title, "LOCK", "قفل الدردشة بالكامل عبر الأزرار")
                 api.answerCallbackQuery(token, cbId, "تم قفل الدردشة بالكامل")
-                editOrSend(token, chatId, messageId, TelegramKeyboardBuilder.mainPanelText(updated), TelegramKeyboardBuilder.mainPanelKeyboard(updated))
+                editOrSend(token, chatId, messageId, isPhotoMsg, TelegramKeyboardBuilder.mainPanelText(updated), TelegramKeyboardBuilder.mainPanelKeyboard(updated))
             }
             "unlock_all" -> {
                 val updated = g.copy(lockAllChat = false)
@@ -337,11 +339,11 @@ class BotCallbackHandler(
                 api.setChatAllPermissions(token, g.chatId, canSend = true)
                 repository.log(g.chatId, g.title, "LOCK", "فتح الدردشة بالكامل عبر الأزرار")
                 api.answerCallbackQuery(token, cbId, "تم فتح الدردشة")
-                editOrSend(token, chatId, messageId, TelegramKeyboardBuilder.mainPanelText(updated), TelegramKeyboardBuilder.mainPanelKeyboard(updated))
+                editOrSend(token, chatId, messageId, isPhotoMsg, TelegramKeyboardBuilder.mainPanelText(updated), TelegramKeyboardBuilder.mainPanelKeyboard(updated))
             }
             else -> {
                 api.answerCallbackQuery(token, cbId, "تم التحديث")
-                editOrSend(token, chatId, messageId, TelegramKeyboardBuilder.mainPanelText(g), TelegramKeyboardBuilder.mainPanelKeyboard(g))
+                editOrSend(token, chatId, messageId, isPhotoMsg, TelegramKeyboardBuilder.mainPanelText(g), TelegramKeyboardBuilder.mainPanelKeyboard(g))
             }
         }
     }
@@ -353,7 +355,8 @@ class BotCallbackHandler(
         g: GroupConfigEntity,
         token: String,
         chatId: Long,
-        messageId: Long
+        messageId: Long,
+        isPhotoMsg: Boolean
     ) {
         val updated = when (field) {
             "links" -> g.copy(lockLinks = !g.lockLinks)
@@ -386,9 +389,9 @@ class BotCallbackHandler(
         repository.saveGroup(updated)
         api.answerCallbackQuery(token, cbId, "تم تحديث القفل لهذه المجموعة")
         if (page == "locks2") {
-            editOrSend(token, chatId, messageId, TelegramKeyboardBuilder.locksPage2Text(updated), TelegramKeyboardBuilder.locksPage2Keyboard(updated))
+            editOrSend(token, chatId, messageId, isPhotoMsg, TelegramKeyboardBuilder.locksPage2Text(updated), TelegramKeyboardBuilder.locksPage2Keyboard(updated))
         } else {
-            editOrSend(token, chatId, messageId, TelegramKeyboardBuilder.locksPage1Text(updated), TelegramKeyboardBuilder.locksPage1Keyboard(updated))
+            editOrSend(token, chatId, messageId, isPhotoMsg, TelegramKeyboardBuilder.locksPage1Text(updated), TelegramKeyboardBuilder.locksPage1Keyboard(updated))
         }
     }
 
@@ -398,7 +401,8 @@ class BotCallbackHandler(
         g: GroupConfigEntity,
         token: String,
         chatId: Long,
-        messageId: Long
+        messageId: Long,
+        isPhotoMsg: Boolean
     ) {
         val op = parts.getOrNull(2) ?: ""
         val arg = parts.getOrNull(3) ?: ""
@@ -421,7 +425,7 @@ class BotCallbackHandler(
         }
         repository.saveGroup(updated)
         api.answerCallbackQuery(token, cbId, toast)
-        editOrSend(token, chatId, messageId, TelegramKeyboardBuilder.floodText(updated), TelegramKeyboardBuilder.floodKeyboard(updated))
+        editOrSend(token, chatId, messageId, isPhotoMsg, TelegramKeyboardBuilder.floodText(updated), TelegramKeyboardBuilder.floodKeyboard(updated))
     }
 
     private suspend fun handleWarnAction(
@@ -430,7 +434,8 @@ class BotCallbackHandler(
         g: GroupConfigEntity,
         token: String,
         chatId: Long,
-        messageId: Long
+        messageId: Long,
+        isPhotoMsg: Boolean
     ) {
         val op = parts.getOrNull(2) ?: ""
         val arg = parts.getOrNull(3) ?: ""
@@ -441,7 +446,7 @@ class BotCallbackHandler(
         }
         repository.saveGroup(updated)
         api.answerCallbackQuery(token, cbId, "تم تحديث نظام التحذيرات")
-        editOrSend(token, chatId, messageId, TelegramKeyboardBuilder.warnsText(updated), TelegramKeyboardBuilder.warnsKeyboard(updated))
+        editOrSend(token, chatId, messageId, isPhotoMsg, TelegramKeyboardBuilder.warnsText(updated), TelegramKeyboardBuilder.warnsKeyboard(updated))
     }
 
     private suspend fun handleWelcomeAction(
@@ -453,7 +458,8 @@ class BotCallbackHandler(
         username: String,
         token: String,
         chatId: Long,
-        messageId: Long
+        messageId: Long,
+        isPhotoMsg: Boolean
     ) {
         if (op == "preview") {
             api.answerCallbackQuery(token, cbId, "جاري إرسال معاينة الترحيب...")
@@ -476,7 +482,7 @@ class BotCallbackHandler(
         }
         repository.saveGroup(updated)
         api.answerCallbackQuery(token, cbId, toast)
-        editOrSend(token, chatId, messageId, TelegramKeyboardBuilder.welcomeText(updated), TelegramKeyboardBuilder.welcomeKeyboard(updated))
+        editOrSend(token, chatId, messageId, isPhotoMsg, TelegramKeyboardBuilder.welcomeText(updated), TelegramKeyboardBuilder.welcomeKeyboard(updated))
     }
 
     private suspend fun handleFiltersAction(
@@ -485,7 +491,8 @@ class BotCallbackHandler(
         g: GroupConfigEntity,
         token: String,
         chatId: Long,
-        messageId: Long
+        messageId: Long,
+        isPhotoMsg: Boolean
     ) {
         val updated = when (op) {
             "toggle_words" -> g.copy(bannedWordsEnabled = !g.bannedWordsEnabled)
@@ -499,16 +506,29 @@ class BotCallbackHandler(
         val bw = repository.getBannedWords(g.chatId).size
         val cr = repository.getCustomReplies(g.chatId).size
         api.answerCallbackQuery(token, cbId, "تم التحديث")
-        editOrSend(token, chatId, messageId, TelegramKeyboardBuilder.filtersText(updated, bw, cr), TelegramKeyboardBuilder.filtersKeyboard(updated))
+        editOrSend(token, chatId, messageId, isPhotoMsg, TelegramKeyboardBuilder.filtersText(updated, bw, cr), TelegramKeyboardBuilder.filtersKeyboard(updated))
     }
 
     private suspend fun editOrSend(
         token: String,
         chatId: Long,
         messageId: Long,
+        isPhotoMsg: Boolean,
         text: String,
         keyboard: List<List<InlineButton>>
     ) {
-        api.editMessageText(token, chatId, messageId, text, keyboard = keyboard)
+        val res = if (isPhotoMsg) {
+            api.editMessageCaption(token, chatId, messageId, text.take(1024), keyboard = keyboard)
+        } else {
+            api.editMessageText(token, chatId, messageId, text, keyboard = keyboard)
+        }
+        // If Telegram rejects caption/text mismatch, retry with the opposite method
+        if (res is ApiResult.Error) {
+            val desc = res.message.lowercase()
+            if (!desc.contains("not modified")) {
+                if (isPhotoMsg) api.editMessageText(token, chatId, messageId, text, keyboard = keyboard)
+                else api.editMessageCaption(token, chatId, messageId, text.take(1024), keyboard = keyboard)
+            }
+        }
     }
 }

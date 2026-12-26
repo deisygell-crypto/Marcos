@@ -229,14 +229,14 @@ class GuardViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val token = prefsStore.getSnapshot().botToken
             if (token.isBlank()) return@launch
-            val res = api.sendMessage(
-                token,
-                group.chatId,
-                TelegramKeyboardBuilder.mainPanelText(group),
+            val res = engine.sendBotPhotoMessage(
+                token = token,
+                chatId = group.chatId,
+                caption = TelegramKeyboardBuilder.mainPanelText(group),
                 keyboard = TelegramKeyboardBuilder.mainPanelKeyboard(group)
             )
             _snackbarMessage.value = if (res is ApiResult.Success) {
-                "تم إرسال لوحة الأزرار إلى «${group.title}»"
+                "تم إرسال لوحة الأزرار مع الصورة إلى «${group.title}»"
             } else {
                 "فشل الإرسال: ${(res as ApiResult.Error).message}"
             }

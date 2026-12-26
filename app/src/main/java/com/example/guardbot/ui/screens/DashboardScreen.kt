@@ -118,8 +118,8 @@ fun DashboardScreen(
     var showAddDialog by remember { mutableStateOf(false) }
     var showBroadcastDialog by remember { mutableStateOf(false) }
 
-    val previewHero = if (LocalInspectionMode.current) painterResource(R.drawable.img_hero_shield) else null
-    val previewBanner = if (LocalInspectionMode.current) painterResource(R.drawable.img_welcome_banner) else null
+    val previewHero = if (LocalInspectionMode.current) painterResource(R.drawable.img_bot_profile) else null
+    val previewBanner = if (LocalInspectionMode.current) painterResource(R.drawable.img_bot_profile) else null
 
     val totalBlocked = remember(groups) { groups.sumOf { it.totalBlockedActions } }
     val totalMessages = remember(groups) { groups.sumOf { it.totalMessagesProcessed } }
@@ -127,7 +127,7 @@ fun DashboardScreen(
 
     val statusColor = when (telemetry.status) {
         EngineStatus.RUNNING -> ShieldEmeraldBright
-        EngineStatus.CONNECTING -> GuardAmberBright
+        EngineStatus.CONNECTING, EngineStatus.RECONNECTING -> GuardAmberBright
         EngineStatus.ERROR -> GuardCrimsonBright
         EngineStatus.STOPPED -> MaterialTheme.colorScheme.onSurfaceVariant
     }
@@ -147,24 +147,25 @@ fun DashboardScreen(
                     .clip(RoundedCornerShape(22.dp))
             ) {
                 AsyncImage(
-                    model = R.drawable.img_hero_shield,
-                    contentDescription = "حالة محرك الحماية",
+                    model = R.drawable.img_bot_profile,
+                    contentDescription = "صورة البوت الرئيسية",
                     placeholder = previewHero,
                     error = previewHero,
                     contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(198.dp)
+                        .height(228.dp)
                 )
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(198.dp)
+                        .height(228.dp)
                         .background(
                             Brush.verticalGradient(
                                 listOf(
-                                    Color(0xFF070C14).copy(alpha = 0.50f),
-                                    Color(0xFF070C14).copy(alpha = 0.94f)
+                                    Color(0xFF070C14).copy(alpha = 0.35f),
+                                    Color(0xFF070C14).copy(alpha = 0.92f)
                                 )
                             )
                         )
@@ -182,44 +183,84 @@ fun DashboardScreen(
                     ) {
                         StatusPill(label = telemetry.status.labelAr, color = statusColor)
                         if (telemetry.lastPingMs > 0) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = Color.Black.copy(alpha = 0.45f)
+                            ) {
+                                Text(
+                                    text = "\u2066${telemetry.lastPingMs} ms\u2069",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoIdFamily),
+                                    color = Color.White.copy(alpha = 0.92f),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(28.dp))
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        AsyncImage(
+                            model = R.drawable.img_bot_profile,
+                            contentDescription = "أيقونة البوت",
+                            placeholder = previewHero,
+                            error = previewHero,
+                            contentScale = ContentScale.Crop,
+                            alignment = Alignment.TopCenter,
+                            modifier = Modifier
+                                .size(50.dp)
+                                .clip(CircleShape)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "${telemetry.lastPingMs} ms",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.85f)
+                                text = prefs.botFirstName.ifBlank { "درع تلجرام" },
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (prefs.botUsername.isNotBlank()) "\u2066@${prefs.botUsername}\u2069  •  عزل تام لكل مجموعة" else "جاهز للتشغيل",
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoIdFamily),
+                                color = TelegramCyanBright,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
-                    Spacer(Modifier.height(22.dp))
-
-                    Text(
-                        text = prefs.botFirstName.ifBlank { "درع تلجرام" },
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = if (prefs.botUsername.isNotBlank()) "@${prefs.botUsername}  •  عزل تام لكل مجموعة" else "جاهز للتشغيل",
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoIdFamily),
-                        color = TelegramCyanBright
-                    )
-
                     if (!telemetry.lastError.isNullOrBlank()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = telemetry.lastError,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = GuardCrimsonBright,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Spacer(Modifier.height(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = (if (telemetry.status == EngineStatus.RECONNECTING) GuardAmberBright else GuardCrimsonBright).copy(alpha = 0.18f),
+                            border = BorderStroke(
+                                1.dp,
+                                (if (telemetry.status == EngineStatus.RECONNECTING) GuardAmberBright else GuardCrimsonBright).copy(alpha = 0.45f)
+                            )
+                        ) {
+                            Text(
+                                text = telemetry.lastError,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (telemetry.status == EngineStatus.RECONNECTING) GuardAmberBright else GuardCrimsonBright,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
                     }
 
                     Spacer(Modifier.height(14.dp))
 
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                        val isActive = telemetry.status == EngineStatus.RUNNING || telemetry.status == EngineStatus.CONNECTING
+                        val isActive = telemetry.status == EngineStatus.RUNNING ||
+                            telemetry.status == EngineStatus.CONNECTING ||
+                            telemetry.status == EngineStatus.RECONNECTING
                         Button(
                             onClick = onToggleBot,
                             modifier = Modifier
@@ -467,25 +508,26 @@ fun DashboardScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Filled.VerifiedUser, contentDescription = null, tint = ShieldEmeraldBright, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("صورة الترحيب التلقائية", style = MaterialTheme.typography.titleSmall)
+                            Text("صورة البوت واللوحة والترحيب", style = MaterialTheme.typography.titleSmall)
                         }
-                        StatusPill("جاهزة للإرسال", ShieldEmeraldBright, showDot = false)
+                        StatusPill("مفعّلة بكل مكان", ShieldEmeraldBright, showDot = false)
                     }
                     Spacer(Modifier.height(10.dp))
                     AsyncImage(
-                        model = R.drawable.img_welcome_banner,
-                        contentDescription = "معاينة صورة الترحيب التي يرسلها البوت للمجموعات",
+                        model = R.drawable.img_bot_profile,
+                        contentDescription = "صورة البوت التي تظهر عند التشغيل واللوحة والترحيب",
                         placeholder = previewBanner,
                         error = previewBanner,
                         contentScale = ContentScale.Crop,
+                        alignment = Alignment.TopCenter,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .aspectRatio(16f / 9f)
+                            .aspectRatio(4f / 3f)
                             .clip(RoundedCornerShape(14.dp))
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "تُرسل تلقائياً مع رسالة ترحيب وأزرار القوانين لكل عضو جديد (ويمكنك تخصيص صورة مختلفة لكل مجموعة).",
+                        text = "تظهر تلقائياً عند تشغيل البوت (/start)، وفي لوحة الأزرار، والأوامر، وبوابة الاشتراك الإجباري، ورسائل الترحيب.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

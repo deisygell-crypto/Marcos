@@ -153,10 +153,10 @@ class ProtectionEngine(
 
             if (newStatus == "administrator" && (type == "supergroup" || type == "group")) {
                 if (subOk) {
-                    api.sendMessage(
-                        token,
-                        chatId,
-                        "<b>تم تفعيل درع تلجرام بنجاح!</b>\nتم إنشاء نظام حماية معزول تماماً لمجموعة <b>${TelegramKeyboardBuilder.escapeHtml(title)}</b>.\nمخصص لمدير المجموعة والمشرفين فقط — تحكم عبر الأزرار:",
+                    sendBotPhotoMessage(
+                        token = token,
+                        chatId = chatId,
+                        caption = "🛡 <b>تم تفعيل درع تلجرام بنجاح!</b>\nتم إنشاء نظام حماية معزول تماماً لمجموعة <b>${TelegramKeyboardBuilder.escapeHtml(title)}</b>.\nمخصص لمدير المجموعة والمشرفين فقط — تحكم عبر الأزرار:",
                         keyboard = TelegramKeyboardBuilder.mainPanelKeyboard(updated)
                     )
                 } else {
@@ -256,10 +256,10 @@ class ProtectionEngine(
                         group = group.copy(memberCount = countRes.data)
                         repository.saveGroup(group)
                     }
-                    api.sendMessage(
-                        token,
-                        chatId,
-                        "<b>شكراً لإضافتي إلى ${TelegramKeyboardBuilder.escapeHtml(title)}!</b>\nيرجى منحي صلاحيات المشرف (حذف، تقييد، حظر، تثبيت) ثم الضغط على الأزرار للتحكم الكامل:",
+                    sendBotPhotoMessage(
+                        token = token,
+                        chatId = chatId,
+                        caption = "🛡 <b>شكراً لإضافتي إلى ${TelegramKeyboardBuilder.escapeHtml(title)}!</b>\nيرجى منحي صلاحيات المشرف (حذف، تقييد، حظر، تثبيت) ثم الضغط على الأزرار للتحكم الكامل:",
                         keyboard = TelegramKeyboardBuilder.mainPanelKeyboard(group)
                     )
                     repository.log(chatId, title, "SYSTEM", "تم تفعيل البوت داخل المجموعة")
@@ -557,7 +557,7 @@ class ProtectionEngine(
         if (group.welcomeWithPhoto) {
             val file = WelcomeAssetHelper.getWelcomePhotoFile(context, group.welcomePhotoUri)
             if (file != null && file.exists()) {
-                val res = api.sendPhotoFile(token, group.chatId, file, text, keyboard = rows)
+                val res = api.sendPhotoWithCache(token, group.chatId, file, text, keyboard = rows)
                 if (res is ApiResult.Success) {
                     repository.log(group.chatId, group.title, "WELCOME", "إرسال ترحيب بالصورة للعضو $userName", userId, userName)
                     return
@@ -568,29 +568,52 @@ class ProtectionEngine(
         repository.log(group.chatId, group.title, "WELCOME", "إرسال ترحيب نصي للعضو $userName", userId, userName)
     }
 
+    suspend fun sendBotPhotoMessage(
+        token: String,
+        chatId: Long,
+        caption: String,
+        replyToMessageId: Long? = null,
+        keyboard: List<List<InlineButton>>? = null
+    ): ApiResult<JSONObject> {
+        val banner = WelcomeAssetHelper.getDefaultBannerFile(context)
+        if (banner != null && banner.exists()) {
+            val res = api.sendPhotoWithCache(
+                token = token,
+                chatId = chatId,
+                photoFile = banner,
+                caption = caption,
+                replyToMessageId = replyToMessageId,
+                keyboard = keyboard
+            )
+            if (res is ApiResult.Success) return res
+        }
+        return api.sendMessage(
+            token = token,
+            chatId = chatId,
+            text = caption,
+            replyToMessageId = replyToMessageId,
+            keyboard = keyboard
+        )
+    }
+
     suspend fun sendWelcomePrivate(token: String, chatId: Long, firstName: String, botUsername: String) {
         val prefs = prefsStore.getSnapshot()
         val text = buildString {
-            appendLine("<b>أهلاً بك يا ${TelegramKeyboardBuilder.escapeHtml(firstName)} في درع تلجرام!</b>")
-            appendLine("━━━━━━━━━━━━━━━━")
+            appendLine("🛡 <b>أهلاً بك يا ${TelegramKeyboardBuilder.escapeHtml(firstName)} في درع تلجرام!</b>")
+            appendLine("━━━━━━━━━━━━━━━━━━━━")
             appendLine("بوت حماية جروبات وقنوات تلجرام متكامل، سريع ومعزول تماماً لكل مجموعة.")
             appendLine("")
             appendLine("<b>أبرز المميزات:</b>")
             appendLine("• +24 قفل حماية فوري (روابط، معرفات، توجيه، وسائط، كلايش، بوتات)")
             appendLine("• ترحيب فخم بالصورة + أزرار + كابتشا تحقق عند الدخول")
-            appendLine("• مكافحة الفلود والتكرار + نظام تحذيرات تلقائي")
+            appendLine("• مكافحة الفلود ومنع تكرار الرسائل + نظام تحذيرات تلقائي")
             appendLine("• اشتراك إجباري في قناة + ردود مخصصة + كلمات ممنوعة")
             appendLine("• عزل تام 100% بين جميع المجموعات بدون أي تداخل!")
             appendLine("")
             append("اضغط <b>أضفني إلى مجموعتك</b> وارفعني مشرفاً للبدء فوراً.")
         }
         val kb = TelegramKeyboardBuilder.privateStartKeyboard(botUsername, prefs.welcomeDefaultChannelUrl)
-        val banner = WelcomeAssetHelper.getDefaultBannerFile(context)
-        if (banner != null && banner.exists()) {
-            val res = api.sendPhotoFile(token, chatId, banner, text, keyboard = kb)
-            if (res is ApiResult.Success) return
-        }
-        api.sendMessage(token, chatId, text, keyboard = kb)
+        sendBotPhotoMessage(token, chatId, text, keyboard = kb)
     }
 
     suspend fun applyPunishment(
@@ -772,7 +795,7 @@ class ProtectionEngine(
             appendLine("")
             append("بعد الاشتراك اضغط زر <b>«✅ تحققت من الاشتراك»</b> وستظهر لك جميع المعلومات فوراً.")
         }
-        api.sendMessage(token, chatId, text, keyboard = rows)
+        sendBotPhotoMessage(token, chatId, text, keyboard = rows)
     }
 
     suspend fun sendGroupForceSubGate(
@@ -786,20 +809,20 @@ class ProtectionEngine(
         val parsed = ChannelParser.parse(prefs.globalForceSubChannel, prefs.globalForceSubUrl)
         val rows = mutableListOf<List<InlineButton>>()
         if (parsed.buttonUrl.isNotBlank()) {
-            rows += listOf(InlineButton("اشترك في قناة البوت الرسمية", url = parsed.buttonUrl))
+            rows += listOf(InlineButton("📢 اشترك في قناة البوت الرسمية", url = parsed.buttonUrl))
         }
-        rows += listOf(InlineButton("تأكيد الاشتراك وتفعيل البوت", callbackData = "gsub:$chatId:$requesterId"))
+        rows += listOf(InlineButton("✅ تأكيد الاشتراك وتفعيل البوت", callbackData = "gsub:$chatId:$requesterId"))
         val text = buildString {
-            appendLine("<b>المجموعة غير مفعّلة بعد!</b>")
-            appendLine("━━━━━━━━━━━━━━━━")
+            appendLine("🔒 <b>المجموعة غير مفعّلة بعد!</b>")
+            appendLine("━━━━━━━━━━━━━━━━━━━━")
             appendLine("عذراً ${userMention(requesterId, requesterName)}، لتفعيل بوت الحماية في مجموعة <b>${TelegramKeyboardBuilder.escapeHtml(groupTitle)}</b> يجب الاشتراك في قناة البوت أولاً:")
             if (parsed.displayLabel.isNotBlank()) {
-                appendLine("<b>${TelegramKeyboardBuilder.escapeHtml(parsed.displayLabel)}</b>")
+                appendLine("📡 <b>${TelegramKeyboardBuilder.escapeHtml(parsed.displayLabel)}</b>")
             }
             appendLine("")
             append("بعد الاشتراك اضغط زر <b>تأكيد الاشتراك وتفعيل البوت</b> وسيعمل فوراً وبشكل معزول لهذه المجموعة.")
         }
-        api.sendMessage(token, chatId, text, keyboard = rows)
+        sendBotPhotoMessage(token, chatId, text, keyboard = rows)
     }
 
     private suspend fun isSubscribedToChannel(token: String, channel: String, userId: Long): Boolean {
