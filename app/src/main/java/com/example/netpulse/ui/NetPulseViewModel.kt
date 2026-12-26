@@ -254,12 +254,14 @@ class NetPulseViewModel(application: Application) : AndroidViewModel(application
                     }
                     val client = OkHttpClient.Builder()
                         .proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", port)))
+                        .protocols(listOf(okhttp3.Protocol.HTTP_1_1))
                         .sslSocketFactory(sslCtx.socketFactory, trustManager)
                         .connectTimeout(12, TimeUnit.SECONDS)
                         .readTimeout(15, TimeUnit.SECONDS)
                         .build()
 
                     var okCount = 0
+                    var lastErr: String? = null
                     val checks = listOf(
                         Request.Builder().url("http://httpbin.org/get?source=netpulse_test").get().build(),
                         Request.Builder().url("https://httpbin.org/get?tls=decrypted").get().build(),
@@ -269,16 +271,23 @@ class NetPulseViewModel(application: Application) : AndroidViewModel(application
                             .build()
                     )
                     checks.forEach { req ->
-                        runCatching {
+                        try {
                             client.newCall(req).execute().use { res ->
                                 res.body?.string()
                                 if (res.code in 200..499) okCount++
                             }
+                        } catch (e: Exception) {
+                            lastErr = "${e.javaClass.simpleName}: ${e.message.orEmpty()}"
                         }
                     }
-                    okCount to checks.size
+                    Triple(okCount, checks.size, lastErr)
                 }
-                notify("اكتمل اختبار الالتقاط الحقيقي: ${summary.first}/${summary.second} طلبات (HTTP + HTTPS مفكوك)")
+                if (summary.first == summary.second) {
+                    notify("نجح اختبار الالتقاط الحقيقي: ${summary.first}/${summary.second} (HTTP + HTTPS مفكوك)")
+                } else {
+                    val errHint = summary.third?.let { " • $it" }.orEmpty()
+                    notify("نتيجة الاختبار: ${summary.first}/${summary.second}$errHint")
+                }
             } catch (e: Exception) {
                 notify("فشل الاختبار: ${e.message ?: "تحقق من اتصال الإنترنت"}")
             } finally {
@@ -312,6 +321,7 @@ class NetPulseViewModel(application: Application) : AndroidViewModel(application
     fun clearActiveSessionFlows() {
         viewModelScope.launch(Dispatchers.IO) {
             repo.clearSessionFlows(activeSessionId.value)
+            proxyServer.resetCounters()
             _selectedFlowId.value = null
             notify("تم مسح طلبات الجلسة الحالية")
         }
@@ -320,6 +330,7 @@ class NetPulseViewModel(application: Application) : AndroidViewModel(application
     fun clearAllFlows() {
         viewModelScope.launch(Dispatchers.IO) {
             repo.clearAllFlows()
+            proxyServer.resetCounters()
             _selectedFlowId.value = null
             notify("تم مسح جميع السجلات")
         }

@@ -12,12 +12,13 @@ import org.bouncycastle.asn1.x509.GeneralName
 import org.bouncycastle.asn1.x509.GeneralNames
 import org.bouncycastle.asn1.x509.KeyPurposeId
 import org.bouncycastle.asn1.x509.KeyUsage
-import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
+import org.bouncycastle.cert.jcajce.JcaX509CertificateHolder
 import org.bouncycastle.cert.jcajce.JcaX509ExtensionUtils
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
 import org.bouncycastle.jce.provider.BouncyCastleProvider
 import org.bouncycastle.openssl.jcajce.JcaPEMWriter
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -66,6 +67,8 @@ class CertificateAuthority(private val context: Context) {
     private val random = SecureRandom()
 
     init {
+        // Keep Android's built-in provider intact; we use standard JCA RSA signing and
+        // CertificateFactory parsing to prevent stripped-BC provider mismatches on OEM ROMs.
         if (Security.getProvider("BC") == null) {
             runCatching { Security.addProvider(bcProvider) }
         }
@@ -100,7 +103,7 @@ class CertificateAuthority(private val context: Context) {
         val notBefore = Date(now - 24L * 60 * 60 * 1000)
         val notAfter = Date(now + 10L * 365 * 24 * 60 * 60 * 1000)
         val subject = X500Name("CN=NetPulse Local Root CA, O=NetPulse Inspector, OU=Debug Proxy")
-        val serial = BigInteger(128, random).abs()
+        val serial = BigInteger(128, random).abs().add(BigInteger.ONE)
 
         val builder = JcaX509v3CertificateBuilder(
             subject, serial, notBefore, notAfter, subject, kp.public
@@ -114,12 +117,9 @@ class CertificateAuthority(private val context: Context) {
         )
         builder.addExtension(Extension.subjectKeyIdentifier, false, extUtils.createSubjectKeyIdentifier(kp.public))
 
-        val signer = JcaContentSignerBuilder("SHA256WithRSAEncryption")
-            .setProvider(bcProvider)
-            .build(kp.private)
-        val cert = JcaX509CertificateConverter()
-            .setProvider(bcProvider)
-            .getCertificate(builder.build(signer))
+        val signer = JcaContentSignerBuilder("SHA256withRSA").build(kp.private)
+        val holder = builder.build(signer)
+        val cert = parseX509(holder.encoded)
 
         JcaPEMWriter(FileWriter(certPemFile)).use { it.writeObject(cert) }
         FileOutputStream(keyDerFile).use { it.write(kp.private.encoded) }
@@ -183,7 +183,6 @@ class CertificateAuthority(private val context: Context) {
         val caCert = rootCert ?: error("Root CA not initialized")
         val caPrivateKey = rootKey ?: error("Root CA private key missing")
 
-        // Keep cache bounded
         if (leafCache.size > 160) {
             leafCache.clear()
         }
@@ -192,10 +191,12 @@ class CertificateAuthority(private val context: Context) {
         val now = System.currentTimeMillis()
         val notBefore = Date(now - 24L * 60 * 60 * 1000)
         val notAfter = Date(now + 365L * 24 * 60 * 60 * 1000)
-        val issuer = X500Name(caCert.subjectX500Principal.name)
+        // Use exact DER-encoded Issuer DN from caCert so RFC2253 ordering never breaks validation!
+        val issuer = JcaX509CertificateHolder(caCert).subject
         val subject = X500Name("CN=$cleanHost")
-        val serial = BigInteger(128, random).abs()
+        val serial = BigInteger(128, random).abs().add(BigInteger.ONE)
 
+        val extUtils = JcaX509ExtensionUtils()
         val builder = JcaX509v3CertificateBuilder(
             issuer, serial, notBefore, notAfter, subject, leafKp.public
         )
@@ -209,6 +210,16 @@ class CertificateAuthority(private val context: Context) {
             Extension.extendedKeyUsage,
             false,
             ExtendedKeyUsage(KeyPurposeId.id_kp_serverAuth)
+        )
+        builder.addExtension(
+            Extension.subjectKeyIdentifier,
+            false,
+            extUtils.createSubjectKeyIdentifier(leafKp.public)
+        )
+        builder.addExtension(
+            Extension.authorityKeyIdentifier,
+            false,
+            extUtils.createAuthorityKeyIdentifier(caCert)
         )
 
         val isIp = isIpAddress(cleanHost)
@@ -225,25 +236,28 @@ class CertificateAuthority(private val context: Context) {
             GeneralNames(altNames.toTypedArray())
         )
 
-        val signer = JcaContentSignerBuilder("SHA256WithRSAEncryption")
-            .setProvider(bcProvider)
-            .build(caPrivateKey)
-        val leafCert = JcaX509CertificateConverter()
-            .setProvider(bcProvider)
-            .getCertificate(builder.build(signer))
+        val signer = JcaContentSignerBuilder("SHA256withRSA").build(caPrivateKey)
+        val holder = builder.build(signer)
+        val leafCert = parseX509(holder.encoded)
 
-        val ks = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
+        val storePass = "netpulse".toCharArray()
+        val ks = KeyStore.getInstance("PKCS12").apply {
             load(null, null)
-            setKeyEntry("server", leafKp.private, CharArray(0), arrayOf(leafCert, caCert))
+            setKeyEntry("server", leafKp.private, storePass, arrayOf(leafCert, caCert))
         }
         val kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply {
-            init(ks, CharArray(0))
+            init(ks, storePass)
         }
         val sslCtx = SSLContext.getInstance("TLS").apply {
             init(kmf.keyManagers, null, random)
         }
         leafCache[cleanHost] = sslCtx
         return sslCtx
+    }
+
+    private fun parseX509(derBytes: ByteArray): X509Certificate {
+        val cf = CertificateFactory.getInstance("X.509")
+        return ByteArrayInputStream(derBytes).use { cf.generateCertificate(it) as X509Certificate }
     }
 
     private fun generateRsaKeyPair(bits: Int): KeyPair {

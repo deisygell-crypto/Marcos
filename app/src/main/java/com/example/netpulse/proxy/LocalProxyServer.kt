@@ -140,6 +140,12 @@ class LocalProxyServer(
         _telemetry.update { it.copy(isRunning = false, modeLabel = "متوقف", activeConnections = 0) }
     }
 
+    fun resetCounters() {
+        _telemetry.update {
+            it.copy(capturedCount = 0, decryptedHttpsCount = 0, tunnelCount = 0)
+        }
+    }
+
     private suspend fun handleClient(client: Socket) {
         val clientIp = client.inetAddress?.hostAddress ?: "127.0.0.1"
         try {
@@ -207,13 +213,40 @@ class LocalProxyServer(
             return
         }
 
+        // Generate leaf SSLContext separately so CA errors are never misreported as client pinning
+        val sslCtx = try {
+            ca.getSslContextForHost(host)
+        } catch (e: Exception) {
+            _telemetry.update { it.copy(tunnelCount = it.tunnelCount + 1, capturedCount = it.capturedCount + 1) }
+            repo.recordFlow(
+                CapturedFlowEntity(
+                    method = "TLS",
+                    scheme = "https",
+                    host = host,
+                    port = port,
+                    path = "/",
+                    protocol = "TLS",
+                    statusCode = 0,
+                    statusMessage = "خطأ في توليد شهادة النطاق",
+                    tlsMode = "ERROR",
+                    clientIp = clientIp,
+                    notes = "${e.javaClass.simpleName}: ${e.message.orEmpty()}"
+                )
+            )
+            return
+        }
+
         // Perform real MITM TLS handshake using dynamic leaf cert signed by local Root CA
         var clientSsl: SSLSocket? = null
         try {
-            val sslCtx = ca.getSslContextForHost(host)
             clientSsl = sslCtx.socketFactory.createSocket(client, host, port, true) as SSLSocket
             clientSsl.useClientMode = false
             clientSsl.soTimeout = 35_000
+            val supported = clientSsl.supportedProtocols
+            val preferred = listOf("TLSv1.3", "TLSv1.2").filter { supported.contains(it) }.toTypedArray()
+            if (preferred.isNotEmpty()) {
+                clientSsl.enabledProtocols = preferred
+            }
             clientSsl.startHandshake()
 
             val sslIn = BufferedInputStream(clientSsl.inputStream)
@@ -239,7 +272,7 @@ class LocalProxyServer(
                 if (!keepAlive) break
             }
         } catch (e: SSLHandshakeException) {
-            // Client rejected user Root CA or uses SSL pinning -> log honestly as TLS metadata
+            // Client rejected user Root CA or uses SSL pinning -> log honestly with exact reason
             _telemetry.update { it.copy(tunnelCount = it.tunnelCount + 1, capturedCount = it.capturedCount + 1) }
             repo.recordFlow(
                 CapturedFlowEntity(
@@ -253,7 +286,7 @@ class LocalProxyServer(
                     statusMessage = "رفض العميل الشهادة (Pinning/CA)",
                     tlsMode = "SNI_ONLY",
                     clientIp = clientIp,
-                    notes = e.message ?: "TLS handshake rejected by client"
+                    notes = "${e.javaClass.simpleName}: ${e.message ?: "TLS handshake rejected"}"
                 )
             )
         } catch (_: Exception) {

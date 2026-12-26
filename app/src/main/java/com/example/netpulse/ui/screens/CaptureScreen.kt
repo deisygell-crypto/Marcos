@@ -345,6 +345,15 @@ fun CaptureScreen(
                         }
                     }
 
+                    if (telemetry.isRunning && !isVpnActive) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = "وضع LAN نشط: اضبط وكيل الواي فاي يدوياً على العنوان أعلاه، أو استخدم وضع «VPN» للتوجيه التلقائي بدون إعدادات واي فاي.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PulseAmber
+                        )
+                    }
+
                     Spacer(Modifier.height(12.dp))
 
                     // Telemetry Pills
@@ -353,9 +362,9 @@ fun CaptureScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         MetricPill("السجل", totalFlowsInSession.toString(), PulseCyan, Modifier.weight(1f))
-                        MetricPill("HTTPS مفكوك", telemetry.decryptedHttpsCount.toString(), PulseEmerald, Modifier.weight(1f))
-                        MetricPill("أنفاق TLS", telemetry.tunnelCount.toString(), PulseViolet, Modifier.weight(1f))
-                        MetricPill("نشط الآن", telemetry.activeConnections.toString(), PulseAmber, Modifier.weight(1f))
+                        MetricPill("مفكوك", telemetry.decryptedHttpsCount.toString(), PulseEmerald, Modifier.weight(1f))
+                        MetricPill("أنفاق", telemetry.tunnelCount.toString(), PulseViolet, Modifier.weight(1f))
+                        MetricPill("نشط", telemetry.activeConnections.toString(), PulseAmber, Modifier.weight(1f))
                     }
                 }
             }
@@ -569,11 +578,21 @@ private fun FlowCard(
                     Text(
                         text = flow.statusMessage,
                         style = MaterialTheme.typography.labelSmall,
-                        color = PulseAmber,
+                        color = if (flow.tlsMode == "ERROR") PulseCrimson else PulseAmber,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+            if ((flow.tlsMode == "SNI_ONLY" || flow.tlsMode == "ERROR") && flow.notes.isNotBlank()) {
+                LtrText(
+                    text = flow.notes,
+                    mono = true,
+                    fontSizeSp = 10f,
+                    maxLines = 2,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(end = 10.dp, top = 4.dp)
+                )
             }
         }
     }
