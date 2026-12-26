@@ -27,7 +27,20 @@ data class BotPreferences(
     val globalForceSubEnabled: Boolean = false,
     val globalForceSubChannel: String = "",
     val globalForceSubUrl: String = "",
-    val userStoppedExplicitly: Boolean = false
+    val userStoppedExplicitly: Boolean = false,
+    // Master Bot Factory settings
+    val factoryEnabled: Boolean = true,
+    val factoryMasterToken: String = "",
+    val factoryMasterBotId: Long = 0L,
+    val factoryMasterUsername: String = "",
+    val factoryMasterFirstName: String = "",
+    val factoryMasterOffset: Long = 0L,
+    val factoryPublicMode: Boolean = true,
+    val factoryMaxBotsPerUser: Int = 3,
+    val factoryForceSubEnabled: Boolean = false,
+    val factoryForceSubChannel: String = "",
+    val factoryForceSubUrl: String = "",
+    val factoryWelcomeText: String = "أهلاً بك في مصنع البوتات الشامل! اختر من الأزرار لصنع وإدارة بوتاتك الحقيقية."
 )
 
 class BotPrefsStore(private val context: Context) {
@@ -47,6 +60,18 @@ class BotPrefsStore(private val context: Context) {
         val GLOBAL_FS_CHANNEL = stringPreferencesKey("global_force_sub_channel")
         val GLOBAL_FS_URL = stringPreferencesKey("global_force_sub_url")
         val USER_STOPPED = booleanPreferencesKey("user_stopped_explicitly")
+        val FACTORY_ENABLED = booleanPreferencesKey("factory_enabled")
+        val FACTORY_TOKEN = stringPreferencesKey("factory_master_token")
+        val FACTORY_BOT_ID = longPreferencesKey("factory_master_bot_id")
+        val FACTORY_USERNAME = stringPreferencesKey("factory_master_username")
+        val FACTORY_FIRST_NAME = stringPreferencesKey("factory_master_first_name")
+        val FACTORY_OFFSET = longPreferencesKey("factory_master_offset")
+        val FACTORY_PUBLIC = booleanPreferencesKey("factory_public_mode")
+        val FACTORY_MAX_PER_USER = longPreferencesKey("factory_max_per_user")
+        val FACTORY_FS_ENABLED = booleanPreferencesKey("factory_fs_enabled")
+        val FACTORY_FS_CHANNEL = stringPreferencesKey("factory_fs_channel")
+        val FACTORY_FS_URL = stringPreferencesKey("factory_fs_url")
+        val FACTORY_WELCOME = stringPreferencesKey("factory_welcome_text")
     }
 
     val prefsFlow: Flow<BotPreferences> = context.guardDataStore.data.map { p ->
@@ -65,7 +90,20 @@ class BotPrefsStore(private val context: Context) {
             globalForceSubEnabled = p[Keys.GLOBAL_FS_ENABLED] ?: false,
             globalForceSubChannel = p[Keys.GLOBAL_FS_CHANNEL].orEmpty(),
             globalForceSubUrl = p[Keys.GLOBAL_FS_URL].orEmpty(),
-            userStoppedExplicitly = p[Keys.USER_STOPPED] ?: false
+            userStoppedExplicitly = p[Keys.USER_STOPPED] ?: false,
+            factoryEnabled = p[Keys.FACTORY_ENABLED] ?: true,
+            factoryMasterToken = p[Keys.FACTORY_TOKEN].orEmpty(),
+            factoryMasterBotId = p[Keys.FACTORY_BOT_ID] ?: 0L,
+            factoryMasterUsername = p[Keys.FACTORY_USERNAME].orEmpty(),
+            factoryMasterFirstName = p[Keys.FACTORY_FIRST_NAME].orEmpty(),
+            factoryMasterOffset = p[Keys.FACTORY_OFFSET] ?: 0L,
+            factoryPublicMode = p[Keys.FACTORY_PUBLIC] ?: true,
+            factoryMaxBotsPerUser = (p[Keys.FACTORY_MAX_PER_USER] ?: 3L).toInt(),
+            factoryForceSubEnabled = p[Keys.FACTORY_FS_ENABLED] ?: false,
+            factoryForceSubChannel = p[Keys.FACTORY_FS_CHANNEL].orEmpty(),
+            factoryForceSubUrl = p[Keys.FACTORY_FS_URL].orEmpty(),
+            factoryWelcomeText = p[Keys.FACTORY_WELCOME]
+                ?: "أهلاً بك في مصنع البوتات الشامل! اختر من الأزرار لصنع وإدارة بوتاتك الحقيقية."
         )
     }
 
@@ -118,6 +156,51 @@ class BotPrefsStore(private val context: Context) {
             p[Keys.GLOBAL_FS_ENABLED] = enabled
             p[Keys.GLOBAL_FS_CHANNEL] = channel.trim()
             p[Keys.GLOBAL_FS_URL] = inviteUrl.trim()
+        }
+    }
+
+    suspend fun saveFactoryMaster(token: String, botId: Long, username: String, firstName: String) {
+        context.guardDataStore.edit { p ->
+            p[Keys.FACTORY_TOKEN] = token.trim()
+            p[Keys.FACTORY_BOT_ID] = botId
+            p[Keys.FACTORY_USERNAME] = username
+            p[Keys.FACTORY_FIRST_NAME] = firstName
+            p[Keys.FACTORY_ENABLED] = true
+            p[Keys.USER_STOPPED] = false
+        }
+    }
+
+    suspend fun clearFactoryMaster() {
+        context.guardDataStore.edit { p ->
+            p[Keys.FACTORY_TOKEN] = ""
+            p[Keys.FACTORY_BOT_ID] = 0L
+            p[Keys.FACTORY_USERNAME] = ""
+            p[Keys.FACTORY_FIRST_NAME] = ""
+            p[Keys.FACTORY_OFFSET] = 0L
+        }
+    }
+
+    suspend fun setFactoryOffset(offset: Long) {
+        context.guardDataStore.edit { it[Keys.FACTORY_OFFSET] = offset }
+    }
+
+    suspend fun setFactoryEnabled(enabled: Boolean) {
+        context.guardDataStore.edit { it[Keys.FACTORY_ENABLED] = enabled }
+    }
+
+    suspend fun setFactoryPublicMode(publicMode: Boolean) {
+        context.guardDataStore.edit { it[Keys.FACTORY_PUBLIC] = publicMode }
+    }
+
+    suspend fun setFactoryMaxBotsPerUser(max: Int) {
+        context.guardDataStore.edit { it[Keys.FACTORY_MAX_PER_USER] = max.coerceIn(1, 50).toLong() }
+    }
+
+    suspend fun saveFactoryForceSub(enabled: Boolean, channel: String, url: String) {
+        context.guardDataStore.edit { p ->
+            p[Keys.FACTORY_FS_ENABLED] = enabled
+            p[Keys.FACTORY_FS_CHANNEL] = channel.trim()
+            p[Keys.FACTORY_FS_URL] = url.trim()
         }
     }
 

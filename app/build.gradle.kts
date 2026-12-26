@@ -14,11 +14,11 @@ android {
   compileSdk { version = release(37) { minorApiLevel = 0 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.guardshield.probot"
+    applicationId = "com.aistudio.botfactory.xrmqkz"
     minSdk = 24
     targetSdk = 37
-    versionCode = 2
-    versionName = "2.0"
+    versionCode = 3
+    versionName = "3.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

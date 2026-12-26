@@ -30,8 +30,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.Factory
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Speed
@@ -96,7 +98,9 @@ fun DashboardScreen(
     onBroadcast: (String) -> Unit,
     onOpenGroup: (Long) -> Unit,
     onOpenGroupsTab: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenFactory: () -> Unit = {},
+    onOpenCommands: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -321,6 +325,24 @@ fun DashboardScreen(
                         tint = GuardAmberBright,
                         onClick = { showBroadcastDialog = true },
                         testTag = "quick_broadcast"
+                    )
+                }
+                item {
+                    QuickActionPill(
+                        label = "مصنع البوتات",
+                        icon = Icons.Filled.Factory,
+                        tint = ShieldEmeraldBright,
+                        onClick = onOpenFactory,
+                        testTag = "quick_open_factory"
+                    )
+                }
+                item {
+                    QuickActionPill(
+                        label = "دليل الأوامر",
+                        icon = Icons.Filled.MenuBook,
+                        tint = TelegramCyanBright,
+                        onClick = onOpenCommands,
+                        testTag = "quick_open_commands"
                     )
                 }
             }

@@ -29,11 +29,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class GuardBotService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var telemetryJob: Job? = null
+    private var watchdogJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
@@ -56,6 +60,8 @@ class GuardBotService : Service() {
                 app.prefsStore.setUserStoppedExplicitly(true)
             }
             app.pollingManager.stop()
+            app.factorySupervisor.stopAll()
+            watchdogJob?.cancel()
             releaseLocks()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -69,7 +75,7 @@ class GuardBotService : Service() {
 
         val initialNotif = buildNotification(
             getString(R.string.notif_title_running),
-            "محرك الاستضافة يعمل 24/7 في الخلفية..."
+            "محرك الحماية ومصنع البوتات يعملان 24/7 في الخلفية..."
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(NOTIFICATION_ID, initialNotif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
@@ -79,22 +85,54 @@ class GuardBotService : Service() {
 
         acquireLocks()
         app.pollingManager.start()
+        app.factorySupervisor.startAll()
+
+        if (watchdogJob?.isActive != true) {
+            watchdogJob = serviceScope.launch(Dispatchers.IO) {
+                while (isActive && !stoppedByUser) {
+                    delay(30_000L)
+                    if (stoppedByUser) break
+                    val p = app.prefsStore.getSnapshot()
+                    if (p.isConfigured && p.botToken.isNotBlank()) app.pollingManager.ensureAlive()
+                    app.factorySupervisor.ensureAllAlive()
+                    acquireLocks()
+                }
+            }
+        }
 
         if (telemetryJob?.isActive != true) {
             telemetryJob = serviceScope.launch {
-                app.pollingManager.telemetry.collect { t ->
+                combine(
+                    app.pollingManager.telemetry,
+                    app.factorySupervisor.telemetry
+                ) { primary, factory -> primary to factory }.collect { (t, f) ->
                     if (stoppedByUser) return@collect
-                    val title = when (t.status) {
-                        EngineStatus.RUNNING -> "🛡 درع تلجرام نشط — @${t.botUsername}"
-                        EngineStatus.CONNECTING -> "⏳ جاري الاتصال بخوادم تلجرام..."
-                        EngineStatus.RECONNECTING -> "🔄 جاري إعادة الاتصال تلقائياً..."
-                        EngineStatus.ERROR -> "⚠️ خطأ في اتصال البوت"
-                        EngineStatus.STOPPED -> getString(R.string.notif_title_paused)
+                    val title = when {
+                        t.status == EngineStatus.RUNNING && f.masterStatus == EngineStatus.RUNNING ->
+                            "🛡 الحماية + 🏭 المصنع نشطان (${f.activeChildCount} بوت فرعي)"
+                        t.status == EngineStatus.RUNNING ->
+                            "🛡 درع تلجرام نشط — @${t.botUsername}"
+                        f.masterStatus == EngineStatus.RUNNING ->
+                            "🏭 مصنع البوتات نشط (${f.activeChildCount} بوت فرعي)"
+                        t.status == EngineStatus.CONNECTING || f.masterStatus == EngineStatus.CONNECTING ->
+                            "⏳ جاري الاتصال بخوادم تلجرام..."
+                        t.status == EngineStatus.RECONNECTING || f.masterStatus == EngineStatus.RECONNECTING ->
+                            "🔄 جاري إعادة الاتصال تلقائياً..."
+                        t.status == EngineStatus.ERROR || f.masterStatus == EngineStatus.ERROR ->
+                            "⚠️ تنبيه في اتصال أحد المحركات"
+                        else -> getString(R.string.notif_title_paused)
                     }
-                    val body = when (t.status) {
-                        EngineStatus.RUNNING -> "التحديثات: ${t.updatesReceived} | السرعة: ${t.lastPingMs}ms | يعمل حتى بعد إطفاء الشاشة"
-                        EngineStatus.RECONNECTING, EngineStatus.ERROR -> t.lastError ?: "انقطع الاتصال — يتم الاستئناف تلقائياً"
-                        else -> "استضافة بوت حماية المجموعات والقنوات"
+                    val body = buildString {
+                        if (t.status == EngineStatus.RUNNING) {
+                            append("السرعة: ${t.lastPingMs}ms • التحديثات: ${t.updatesReceived}")
+                        } else if (!t.lastError.isNullOrBlank()) {
+                            append(t.lastError)
+                        }
+                        if (f.totalChildCount > 0 || f.masterStatus != EngineStatus.STOPPED) {
+                            if (isNotEmpty()) append(" | ")
+                            append("المصنع: ${f.activeChildCount}/${f.totalChildCount} نشط")
+                        }
+                        if (isEmpty()) append("استضافة دائمة حتى بعد إطفاء الشاشة")
                     }
                     val nm = getSystemService(NotificationManager::class.java)
                     nm?.notify(NOTIFICATION_ID, buildNotification(title, body))
@@ -110,7 +148,9 @@ class GuardBotService : Service() {
         if (!stoppedByUser) {
             serviceScope.launch(Dispatchers.IO) {
                 val p = app.prefsStore.getSnapshot()
-                if (p.isConfigured && !p.userStoppedExplicitly) {
+                val hasActiveBot = p.isConfigured || p.factoryMasterToken.isNotBlank() ||
+                    app.factoryRepository.getAllBotsOnce().any { it.isEnabled }
+                if (hasActiveBot && !p.userStoppedExplicitly) {
                     scheduleRestart(applicationContext, 1500L)
                 }
             }
@@ -118,13 +158,13 @@ class GuardBotService : Service() {
     }
 
     override fun onDestroy() {
-        val app = application as GuardBotApplication
         unregisterNetworkWatcher()
         if (!stoppedByUser) {
             // Unexpected OS kill: schedule rapid restart unless user explicitly stopped
             scheduleRestart(applicationContext, 2000L)
         }
         releaseLocks()
+        watchdogJob?.cancel()
         telemetryJob?.cancel()
         serviceScope.cancel()
         super.onDestroy()
@@ -175,6 +215,7 @@ class GuardBotService : Service() {
                 if (!stoppedByUser) {
                     val app = application as GuardBotApplication
                     app.pollingManager.ensureAlive()
+                    app.factorySupervisor.ensureAllAlive()
                 }
             }
         }
@@ -230,7 +271,7 @@ class GuardBotService : Service() {
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(openIntent)
-            .addAction(0, "⏹ إيقاف البوت", stopIntent)
+            .addAction(0, "⏹ إيقاف الكل", stopIntent)
             .build()
     }
 

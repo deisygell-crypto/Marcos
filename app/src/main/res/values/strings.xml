@@ -5,6 +5,7 @@
     <!-- Navigation -->
     <string name="nav_home">الرئيسية</string>
     <string name="nav_groups">المجموعات</string>
+    <string name="nav_factory">المصنع</string>
     <string name="nav_commands">الأوامر</string>
     <string name="nav_logs">السجل</string>
     <string name="nav_settings">الإعدادات</string>

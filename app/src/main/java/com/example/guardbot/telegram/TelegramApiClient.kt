@@ -91,7 +91,18 @@ class TelegramApiClient {
             put("limit", 100)
             put(
                 "allowed_updates",
-                JSONArray(listOf("message", "edited_message", "channel_post", "edited_channel_post", "callback_query", "chat_member", "my_chat_member"))
+                JSONArray(
+                    listOf(
+                        "message",
+                        "edited_message",
+                        "channel_post",
+                        "edited_channel_post",
+                        "callback_query",
+                        "chat_member",
+                        "my_chat_member",
+                        "chat_join_request"
+                    )
+                )
             )
         }
         val req = Request.Builder()
@@ -445,6 +456,66 @@ class TelegramApiClient {
     suspend fun leaveChat(token: String, chatId: Long): ApiResult<Boolean> {
         val payload = JSONObject().apply { put("chat_id", chatId) }
         return postJson(token, "leaveChat", payload) { true }
+    }
+
+    suspend fun copyMessage(
+        token: String,
+        toChatId: Long,
+        fromChatId: Long,
+        messageId: Long,
+        caption: String? = null,
+        keyboard: List<List<InlineButton>>? = null
+    ): ApiResult<JSONObject> {
+        val payload = JSONObject().apply {
+            put("chat_id", toChatId)
+            put("from_chat_id", fromChatId)
+            put("message_id", messageId)
+            if (caption != null) {
+                put("caption", caption.take(1024))
+                put("parse_mode", "HTML")
+            }
+            if (!keyboard.isNullOrEmpty()) {
+                put("reply_markup", buildInlineKeyboardJson(keyboard))
+            }
+        }
+        return postJson(token, "copyMessage", payload) { it.getJSONObject("result") }
+    }
+
+    suspend fun approveChatJoinRequest(token: String, chatId: Long, userId: Long): ApiResult<Boolean> {
+        val payload = JSONObject().apply {
+            put("chat_id", chatId)
+            put("user_id", userId)
+        }
+        return postJson(token, "approveChatJoinRequest", payload) { true }
+    }
+
+    suspend fun sendMediaByFileId(
+        token: String,
+        chatId: Long,
+        fileType: String,
+        fileId: String,
+        caption: String = "",
+        keyboard: List<List<InlineButton>>? = null
+    ): ApiResult<JSONObject> {
+        val (method, field) = when (fileType) {
+            "photo" -> "sendPhoto" to "photo"
+            "video" -> "sendVideo" to "video"
+            "audio" -> "sendAudio" to "audio"
+            "voice" -> "sendVoice" to "voice"
+            else -> "sendDocument" to "document"
+        }
+        val payload = JSONObject().apply {
+            put("chat_id", chatId)
+            put(field, fileId)
+            if (caption.isNotBlank()) {
+                put("caption", caption.take(1024))
+                put("parse_mode", "HTML")
+            }
+            if (!keyboard.isNullOrEmpty()) {
+                put("reply_markup", buildInlineKeyboardJson(keyboard))
+            }
+        }
+        return postJson(token, method, payload) { it.getJSONObject("result") }
     }
 
     suspend fun deleteWebhook(token: String): ApiResult<Boolean> {

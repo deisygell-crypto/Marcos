@@ -5,6 +5,15 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 
+import com.example.guardbot.factory.data.FactoryBannedUserEntity
+import com.example.guardbot.factory.data.FactoryBotEntity
+import com.example.guardbot.factory.data.FactoryContestEntity
+import com.example.guardbot.factory.data.FactoryDao
+import com.example.guardbot.factory.data.FactoryGroupEntity
+import com.example.guardbot.factory.data.FactoryItemEntity
+import com.example.guardbot.factory.data.FactoryLogEntity
+import com.example.guardbot.factory.data.FactorySubscriberEntity
+
 @Database(
     entities = [
         GroupConfigEntity::class,
@@ -13,13 +22,21 @@ import androidx.room.RoomDatabase
         GroupMemberRoleEntity::class,
         UserWarningEntity::class,
         ModerationLogEntity::class,
-        GlobalDevEntity::class
+        GlobalDevEntity::class,
+        FactoryBotEntity::class,
+        FactorySubscriberEntity::class,
+        FactoryItemEntity::class,
+        FactoryContestEntity::class,
+        FactoryGroupEntity::class,
+        FactoryLogEntity::class,
+        FactoryBannedUserEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class GuardDatabase : RoomDatabase() {
     abstract fun dao(): GuardDao
+    abstract fun factoryDao(): FactoryDao
 
     companion object {
         @Volatile
