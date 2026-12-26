@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
-    <files-path name="pyhost_projects" path="pyhost_projects/" />
-    <files-path name="pyhost_logs" path="pyhost_logs/" />
+    <files-path name="netpulse_ca" path="ca/" />
     <cache-path name="shared_exports" path="exports/" />
 </paths>

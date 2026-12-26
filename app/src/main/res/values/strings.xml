@@ -1,19 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">درع تلجرام</string>
+    <string name="app_name">NetPulse</string>
 
-    <!-- Navigation -->
-    <string name="nav_home">الرئيسية</string>
-    <string name="nav_groups">المجموعات</string>
-    <string name="nav_factory">المصنع</string>
-    <string name="nav_commands">الأوامر</string>
-    <string name="nav_logs">السجل</string>
+    <string name="nav_capture">الالتقاط</string>
+    <string name="nav_intercept">الاعتراض</string>
+    <string name="nav_repeater">المكرّر</string>
+    <string name="nav_tools">الأدوات</string>
     <string name="nav_settings">الإعدادات</string>
 
-    <!-- Notification -->
-    <string name="notif_channel_name">خدمة حماية تلجرام الدائمة</string>
-    <string name="notif_channel_desc">تشغيل بوت حماية المجموعات والقنوات في الخلفية بشكل مستمر وسريع</string>
-    <string name="notif_title_running">بوت الحماية متصل ويعمل</string>
-    <string name="notif_title_paused">بوت الحماية متوقف مؤقتاً</string>
-    <string name="notif_action_stop">إيقاف البوت</string>
+    <string name="notif_channel_name">خدمة NetPulse لالتقاط الشبكة</string>
+    <string name="notif_channel_desc">تشغيل بروكسي HTTP/HTTPS المحلي ومراقبة حزم الشبكة في الخلفية</string>
 </resources>

@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "درع تلجرام"
+rootProject.name = "NetPulse"
 
 include(":app")

@@ -1,15 +1,17 @@
 package com.example
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -17,18 +19,19 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.Factory
-import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.PauseCircle
+import androidx.compose.material.icons.filled.Radar
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.Dashboard
-import androidx.compose.material.icons.outlined.Factory
-import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.PauseCircle
+import androidx.compose.material.icons.outlined.Radar
+import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -38,17 +41,12 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -59,51 +57,43 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.guardbot.ui.FactoryViewModel
-import com.example.guardbot.ui.GuardViewModel
-import com.example.guardbot.ui.screens.CommandsScreen
-import com.example.guardbot.ui.screens.DashboardScreen
-import com.example.guardbot.ui.screens.FactoryBotDetailScreen
-import com.example.guardbot.ui.screens.FactoryScreen
-import com.example.guardbot.ui.screens.GroupDetailScreen
-import com.example.guardbot.ui.screens.GroupsScreen
-import com.example.guardbot.ui.screens.LogsScreen
-import com.example.guardbot.ui.screens.SettingsScreen
-import com.example.guardbot.ui.screens.SetupScreen
-import com.example.ui.theme.GuardBotTheme
-import kotlinx.coroutines.launch
+import com.example.netpulse.ui.NetPulseViewModel
+import com.example.netpulse.ui.screens.CaptureScreen
+import com.example.netpulse.ui.screens.FlowDetailScreen
+import com.example.netpulse.ui.screens.InterceptScreen
+import com.example.netpulse.ui.screens.RepeaterScreen
+import com.example.netpulse.ui.screens.SettingsScreen
+import com.example.netpulse.ui.screens.ToolsScreen
+import com.example.netpulse.vpn.NetPulseVpnService
+import com.example.ui.theme.NetPulseTheme
 
-enum class GuardTab(
+private data class NavDestination(
+    val index: Int,
     val labelRes: Int,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
     val testTag: String
-) {
-    HOME(R.string.nav_home, Icons.Filled.Dashboard, Icons.Outlined.Dashboard, "nav_home"),
-    GROUPS(R.string.nav_groups, Icons.Filled.Groups, Icons.Outlined.Groups, "nav_groups"),
-    FACTORY(R.string.nav_factory, Icons.Filled.Factory, Icons.Outlined.Factory, "nav_factory"),
-    LOGS(R.string.nav_logs, Icons.Filled.History, Icons.Outlined.History, "nav_logs"),
-    SETTINGS(R.string.nav_settings, Icons.Filled.Settings, Icons.Outlined.Settings, "nav_settings")
-}
+)
+
+private val NAV_ITEMS = listOf(
+    NavDestination(0, R.string.nav_capture, Icons.Filled.Radar, Icons.Outlined.Radar, "nav_capture"),
+    NavDestination(1, R.string.nav_intercept, Icons.Filled.PauseCircle, Icons.Outlined.PauseCircle, "nav_intercept"),
+    NavDestination(2, R.string.nav_repeater, Icons.Filled.Replay, Icons.Outlined.Replay, "nav_repeater"),
+    NavDestination(3, R.string.nav_tools, Icons.Filled.Build, Icons.Outlined.Build, "nav_tools"),
+    NavDestination(4, R.string.nav_settings, Icons.Filled.Settings, Icons.Outlined.Settings, "nav_settings")
+)
 
 class MainActivity : ComponentActivity() {
+    private val viewModel: NetPulseViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-
         setContent {
-            val viewModel: GuardViewModel = viewModel()
             val prefs by viewModel.prefs.collectAsStateWithLifecycle()
-
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                GuardBotTheme(darkTheme = prefs.isDarkTheme) {
-                    Surface(
-                        modifier = Modifier.fillMaxSize(),
-                        color = MaterialTheme.colorScheme.background
-                    ) {
-                        GuardBotAppShell(viewModel)
-                    }
+                NetPulseTheme(darkTheme = prefs.darkTheme) {
+                    NetPulseRoot(viewModel = viewModel)
                 }
             }
         }
@@ -111,207 +101,123 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun GuardBotAppShell(
-    viewModel: GuardViewModel,
-    factoryVm: FactoryViewModel = viewModel()
-) {
+private fun NetPulseRoot(viewModel: NetPulseViewModel) {
     val context = LocalContext.current
+    val app = context.applicationContext as NetPulseApp
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val activeTab by viewModel.activeNavTab.collectAsStateWithLifecycle()
     val prefs by viewModel.prefs.collectAsStateWithLifecycle()
     val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
-    val groups by viewModel.groups.collectAsStateWithLifecycle()
-    val logs by viewModel.logs.collectAsStateWithLifecycle()
-    val globalDevs by viewModel.globalDevs.collectAsStateWithLifecycle()
-    val selectedGroup by viewModel.selectedGroup.collectAsStateWithLifecycle()
-    val bannedWords by viewModel.selectedBannedWords.collectAsStateWithLifecycle()
-    val customReplies by viewModel.selectedCustomReplies.collectAsStateWithLifecycle()
-    val roles by viewModel.selectedRoles.collectAsStateWithLifecycle()
-    val warnings by viewModel.selectedWarnings.collectAsStateWithLifecycle()
-    val isVerifying by viewModel.isVerifying.collectAsStateWithLifecycle()
-    val setupError by viewModel.setupError.collectAsStateWithLifecycle()
-    val forceSubTestResult by viewModel.forceSubTestResult.collectAsStateWithLifecycle()
-    val isTestingForceSub by viewModel.isTestingForceSub.collectAsStateWithLifecycle()
-    val snackbarMsg by viewModel.snackbarMessage.collectAsStateWithLifecycle()
-
-    val factoryTelemetry by factoryVm.telemetry.collectAsStateWithLifecycle()
-    val factoryBots by factoryVm.allBots.collectAsStateWithLifecycle()
-    val factoryBusy by factoryVm.isBusy.collectAsStateWithLifecycle()
-    val factorySnackbar by factoryVm.snackbar.collectAsStateWithLifecycle()
-    val selectedFactoryBot by factoryVm.selectedBot.collectAsStateWithLifecycle()
-    val factoryProducts by factoryVm.selectedBotProducts.collectAsStateWithLifecycle()
-    val factoryButtons by factoryVm.selectedBotButtons.collectAsStateWithLifecycle()
-    val factoryBanned by factoryVm.selectedBotBanned.collectAsStateWithLifecycle()
-    val factoryReplies by factoryVm.selectedBotReplies.collectAsStateWithLifecycle()
-    val factoryNotes by factoryVm.selectedBotNotes.collectAsStateWithLifecycle()
-    val factoryBotLogs by factoryVm.selectedBotLogs.collectAsStateWithLifecycle()
-
-    val snackbarHostState = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
-    var currentTab by rememberSaveable { mutableStateOf(GuardTab.HOME) }
-    var showCommandsOverlay by rememberSaveable { mutableStateOf(false) }
-
-    val notifPermission = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { }
+    val isVpnActive by viewModel.isVpnActive.collectAsStateWithLifecycle()
+    val filteredFlows by viewModel.filteredFlows.collectAsStateWithLifecycle()
+    val rawFlows by viewModel.rawFlows.collectAsStateWithLifecycle()
+    val filters by viewModel.filters.collectAsStateWithLifecycle()
+    val isRunningSelfTest by viewModel.isRunningSelfTest.collectAsStateWithLifecycle()
+    val sessions by viewModel.sessions.collectAsStateWithLifecycle()
+    val activeSessionId by viewModel.activeSessionId.collectAsStateWithLifecycle()
+    val selectedFlow by viewModel.selectedFlow.collectAsStateWithLifecycle()
+    val pendingIntercepts by viewModel.pendingIntercepts.collectAsStateWithLifecycle()
+    val rewriteRules by viewModel.rewriteRules.collectAsStateWithLifecycle()
+    val breakpointRules by viewModel.breakpointRules.collectAsStateWithLifecycle()
+    val repeaterTabs by viewModel.repeaterTabs.collectAsStateWithLifecycle()
+    val activeRepeaterTabId by viewModel.activeRepeaterTabId.collectAsStateWithLifecycle()
+    val isSendingRepeater by viewModel.isSendingRepeater.collectAsStateWithLifecycle()
+    val caInfo by viewModel.caInfo.collectAsStateWithLifecycle()
+    val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
+    val appsLoading by viewModel.appsLoading.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
+        viewModel.snackbar.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    val vpnLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            NetPulseVpnService.start(context)
+            viewModel.notify("تم تشغيل NetPulse VPN + Proxy بنجاح")
+        } else {
+            viewModel.notify("تم رفض إذن VPN — يمكنك استخدام وضع بروكسي LAN بدلاً منه")
+        }
+    }
+
+    val notifLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { /* non-blocking */ }
+
+    fun requestStartVpn() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
-                runCatching { notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }
-            }
+            val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            if (!granted) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        val prep = VpnService.prepare(context)
+        if (prep != null) {
+            vpnLauncher.launch(prep)
+        } else {
+            NetPulseVpnService.start(context)
+            viewModel.notify("تم تشغيل NetPulse VPN + Proxy بنجاح")
         }
     }
 
-    LaunchedEffect(snackbarMsg) {
-        val m = snackbarMsg
-        if (!m.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(m)
-            viewModel.consumeSnackbar()
+    fun requestStartLanProxy() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            if (!granted) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
+        viewModel.startLanProxy(context)
     }
 
-    LaunchedEffect(factorySnackbar) {
-        val m = factorySnackbar
-        if (!m.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(m)
-            factoryVm.consumeSnackbar()
-        }
-    }
-
-    // First-launch Gate: just enter Bot Token & Owner ID and it runs immediately!
-    if (!prefs.isConfigured) {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            contentWindowInsets = WindowInsets.safeDrawing,
-            snackbarHost = { SnackbarHost(snackbarHostState) }
-        ) { innerPadding ->
-            Box(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
-                SetupScreen(
-                    isVerifying = isVerifying,
-                    errorMessage = setupError,
-                    onClearError = viewModel::clearSetupError,
-                    onVerifyAndStart = viewModel::verifyAndStartBot
-                )
-            }
-        }
+    val currentFlow = selectedFlow
+    if (currentFlow != null) {
+        FlowDetailScreen(
+            flow = currentFlow,
+            onBack = viewModel::closeFlowDetail,
+            onSendToRepeater = viewModel::sendFlowToRepeater,
+            onCreateMock = viewModel::createQuickMockFromFlow,
+            onToggleBookmark = viewModel::toggleBookmark,
+            onSaveNotes = viewModel::updateFlowNotes,
+            onDelete = viewModel::deleteFlow,
+            onCopied = viewModel::notify
+        )
         return
     }
 
-    // Full-screen isolated group detail panel
-    val activeGroup = selectedGroup
-    if (activeGroup != null) {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            contentWindowInsets = WindowInsets.safeDrawing,
-            snackbarHost = { SnackbarHost(snackbarHostState) }
-        ) { innerPadding ->
-            Box(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
-                GroupDetailScreen(
-                    group = activeGroup,
-                    bannedWords = bannedWords,
-                    customReplies = customReplies,
-                    roles = roles,
-                    warnings = warnings,
-                    onBack = { viewModel.selectGroup(null) },
-                    onUpdateGroup = viewModel::updateGroup,
-                    onToggleAllChatOnTelegram = viewModel::toggleLockAllChatOnTelegram,
-                    onSyncGroup = viewModel::syncGroupFromTelegram,
-                    onSendPanel = viewModel::sendControlPanelToGroup,
-                    onSendWelcomePreview = viewModel::sendWelcomePreviewToGroup,
-                    onAddBannedWord = viewModel::addBannedWord,
-                    onRemoveBannedWord = viewModel::removeBannedWord,
-                    onAddCustomReply = viewModel::addCustomReply,
-                    onRemoveCustomReply = viewModel::removeCustomReply,
-                    onSetRole = viewModel::setMemberRole,
-                    onClearWarning = viewModel::clearUserWarning,
-                    onDeleteGroup = viewModel::deleteGroupCompletely
-                )
-            }
-        }
-        return
-    }
-
-    // Full-screen isolated factory child bot detail
-    val activeFactoryBot = selectedFactoryBot
-    if (activeFactoryBot != null) {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            contentWindowInsets = WindowInsets.safeDrawing,
-            snackbarHost = { SnackbarHost(snackbarHostState) }
-        ) { innerPadding ->
-            Box(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
-                FactoryBotDetailScreen(
-                    bot = activeFactoryBot,
-                    products = factoryProducts,
-                    buttons = factoryButtons,
-                    bannedWords = factoryBanned,
-                    replies = factoryReplies,
-                    notes = factoryNotes,
-                    logs = factoryBotLogs,
-                    onBack = { factoryVm.selectBot(null) },
-                    onToggleEnabled = { factoryVm.toggleChildBot(activeFactoryBot) },
-                    onRestart = { factoryVm.restartChildBot(activeFactoryBot) },
-                    onUpdateBot = factoryVm::updateChildBot,
-                    onDeleteBot = { factoryVm.deleteChildBot(activeFactoryBot) },
-                    onAddItem = { kind, key, title, body, extra, price ->
-                        factoryVm.addItem(activeFactoryBot.botId, kind, key, title, body, extra, price)
-                    },
-                    onDeleteItem = factoryVm::deleteItem
-                )
-            }
-        }
-        return
-    }
-
-    if (showCommandsOverlay) {
-        BackHandler { showCommandsOverlay = false }
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            contentWindowInsets = WindowInsets.safeDrawing,
-            snackbarHost = { SnackbarHost(snackbarHostState) }
-        ) { innerPadding ->
-            Box(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
-                CommandsScreen(
-                    onNotify = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
-                )
-            }
-        }
-        return
-    }
-
-    BackHandler(enabled = currentTab != GuardTab.HOME) {
-        currentTab = GuardTab.HOME
-    }
+    val activeSessionName = sessions.firstOrNull { it.id == activeSessionId }?.name ?: "الجلسة الرئيسية"
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
-
         Scaffold(
-            modifier = Modifier.fillMaxSize(),
             contentWindowInsets = WindowInsets.safeDrawing,
+            containerColor = MaterialTheme.colorScheme.background,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
                 if (!useRail) {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 4.dp
-                    ) {
-                        GuardTab.entries.forEach { tab ->
-                            val selected = currentTab == tab
+                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                        NAV_ITEMS.forEach { item ->
+                            val selected = activeTab == item.index
                             NavigationBarItem(
                                 selected = selected,
-                                onClick = { currentTab = tab },
-                                modifier = Modifier.testTag(tab.testTag),
+                                onClick = { viewModel.selectNavTab(item.index) },
+                                modifier = Modifier.testTag(item.testTag),
                                 icon = {
-                                    Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = stringResource(tab.labelRes)
-                                    )
+                                    if (item.index == 1 && pendingIntercepts.isNotEmpty()) {
+                                        BadgedBox(badge = { Badge { Text("${pendingIntercepts.size}") } }) {
+                                            Icon(
+                                                if (selected) item.selectedIcon else item.unselectedIcon,
+                                                contentDescription = stringResource(item.labelRes)
+                                            )
+                                        }
+                                    } else {
+                                        Icon(
+                                            if (selected) item.selectedIcon else item.unselectedIcon,
+                                            contentDescription = stringResource(item.labelRes)
+                                        )
+                                    }
                                 },
-                                label = { Text(stringResource(tab.labelRes), maxLines = 1) }
+                                label = { Text(stringResource(item.labelRes), maxLines = 1) }
                             )
                         }
                     }
@@ -324,87 +230,130 @@ private fun GuardBotAppShell(
                     .padding(innerPadding)
             ) {
                 if (useRail) {
-                    NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        modifier = Modifier.windowInsetsPadding(WindowInsets(0))
-                    ) {
-                        GuardTab.entries.forEach { tab ->
-                            val selected = currentTab == tab
+                    NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
+                        NAV_ITEMS.forEach { item ->
+                            val selected = activeTab == item.index
                             NavigationRailItem(
                                 selected = selected,
-                                onClick = { currentTab = tab },
-                                modifier = Modifier.testTag(tab.testTag),
+                                onClick = { viewModel.selectNavTab(item.index) },
                                 icon = {
-                                    Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = stringResource(tab.labelRes)
-                                    )
+                                    if (item.index == 1 && pendingIntercepts.isNotEmpty()) {
+                                        BadgedBox(badge = { Badge { Text("${pendingIntercepts.size}") } }) {
+                                            Icon(
+                                                if (selected) item.selectedIcon else item.unselectedIcon,
+                                                contentDescription = stringResource(item.labelRes)
+                                            )
+                                        }
+                                    } else {
+                                        Icon(
+                                            if (selected) item.selectedIcon else item.unselectedIcon,
+                                            contentDescription = stringResource(item.labelRes)
+                                        )
+                                    }
                                 },
-                                label = { Text(stringResource(tab.labelRes)) }
+                                label = { Text(stringResource(item.labelRes)) }
                             )
                         }
                     }
                 }
 
                 Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                    when (currentTab) {
-                        GuardTab.HOME -> DashboardScreen(
-                            prefs = prefs,
+                    when (activeTab) {
+                        0 -> CaptureScreen(
                             telemetry = telemetry,
-                            groups = groups,
-                            onToggleBot = viewModel::toggleBotService,
-                            onAddGroup = viewModel::addGroupManually,
-                            onBroadcast = viewModel::sendBroadcastToAllGroups,
-                            onOpenGroup = { viewModel.selectGroup(it) },
-                            onOpenGroupsTab = { currentTab = GuardTab.GROUPS },
-                            onOpenSettings = { currentTab = GuardTab.SETTINGS },
-                            onOpenFactory = { currentTab = GuardTab.FACTORY },
-                            onOpenCommands = { showCommandsOverlay = true }
+                            isVpnActive = isVpnActive,
+                            pendingInterceptCount = pendingIntercepts.size,
+                            flows = filteredFlows,
+                            totalFlowsInSession = rawFlows.size,
+                            filters = filters,
+                            isRunningSelfTest = isRunningSelfTest,
+                            activeSessionName = activeSessionName,
+                            filterAllApps = prefs.filterAllApps,
+                            selectedAppCount = prefs.selectedAppPackages.size,
+                            onStartVpn = ::requestStartVpn,
+                            onStartLanProxy = ::requestStartLanProxy,
+                            onStopAll = { viewModel.stopAllCapture(context) },
+                            onRunSelfTest = { viewModel.runSelfTest(context) },
+                            onUpdateFilters = viewModel::updateFilters,
+                            onResetFilters = viewModel::resetFilters,
+                            onOpenFlow = viewModel::openFlowDetail,
+                            onToggleBookmark = viewModel::toggleBookmark,
+                            onClearSession = viewModel::clearActiveSessionFlows,
+                            onExportHar = { viewModel.exportActiveSessionHar(context) },
+                            onJumpToIntercept = { viewModel.selectNavTab(1) },
+                            onCopied = viewModel::notify
                         )
 
-                        GuardTab.GROUPS -> GroupsScreen(
-                            groups = groups,
-                            onAddGroup = viewModel::addGroupManually,
-                            onOpenGroup = { viewModel.selectGroup(it) }
+                        1 -> InterceptScreen(
+                            pending = pendingIntercepts,
+                            rewriteRules = rewriteRules,
+                            breakpointRules = breakpointRules,
+                            breakpointsMasterEnabled = prefs.breakpointsMasterEnabled,
+                            rewriteMasterEnabled = prefs.rewriteMasterEnabled,
+                            sslBypassHosts = prefs.sslBypassHosts,
+                            onToggleBreakpointsMaster = viewModel::updateBreakpointsMaster,
+                            onToggleRewriteMaster = viewModel::updateRewriteMaster,
+                            onResolveIntercept = viewModel::resolveIntercept,
+                            onForwardAll = viewModel::forwardAllIntercepts,
+                            onDropAll = viewModel::dropAllIntercepts,
+                            onSaveRewriteRule = viewModel::saveRewriteRule,
+                            onToggleRewriteRule = viewModel::setRewriteRuleEnabled,
+                            onDeleteRewriteRule = viewModel::deleteRewriteRule,
+                            onSaveBreakpointRule = viewModel::saveBreakpointRule,
+                            onToggleBreakpointRule = viewModel::setBreakpointRuleEnabled,
+                            onDeleteBreakpointRule = viewModel::deleteBreakpointRule,
+                            onSaveBypassHosts = viewModel::updateSslBypassHosts
                         )
 
-                        GuardTab.FACTORY -> FactoryScreen(
+                        2 -> RepeaterScreen(
+                            tabs = repeaterTabs,
+                            activeTabId = activeRepeaterTabId,
+                            isSending = isSendingRepeater,
+                            onSelectTab = viewModel::selectRepeaterTab,
+                            onCreateTab = { viewModel.createRepeaterTab() },
+                            onSaveTab = viewModel::saveRepeaterTab,
+                            onDeleteTab = viewModel::deleteRepeaterTab,
+                            onExecute = viewModel::executeRepeater,
+                            onCopied = viewModel::notify
+                        )
+
+                        3 -> ToolsScreen(
+                            sessions = sessions,
+                            activeSessionId = activeSessionId,
+                            installedApps = installedApps,
+                            appsLoading = appsLoading,
+                            filterAllApps = prefs.filterAllApps,
+                            selectedAppPackages = prefs.selectedAppPackages,
+                            onCreateSession = viewModel::createSession,
+                            onSwitchSession = viewModel::switchSession,
+                            onDeleteSession = viewModel::deleteSession,
+                            onExportHar = { viewModel.exportActiveSessionHar(context) },
+                            onLoadApps = viewModel::loadInstalledApps,
+                            onUpdateAppFilter = viewModel::updateAppFilter,
+                            onCopied = viewModel::notify
+                        )
+
+                        4 -> SettingsScreen(
                             prefs = prefs,
-                            telemetry = factoryTelemetry,
-                            bots = factoryBots,
-                            isBusy = factoryBusy,
-                            onSaveMasterToken = factoryVm::saveAndStartMasterFactory,
-                            onStartAll = factoryVm::startAllHost,
-                            onStopMaster = factoryVm::stopMasterFactory,
-                            onClearMaster = factoryVm::clearMasterFactory,
-                            onSetMaintenance = factoryVm::setFactoryMaintenance,
-                            onSetPublicMode = factoryVm::setFactoryPublicMode,
-                            onSetQuota = factoryVm::setFactoryQuota,
-                            onSaveForceSub = factoryVm::saveFactoryForceSub,
-                            onCreateChildBot = factoryVm::createChildBotFromApp,
-                            onToggleChildBot = factoryVm::toggleChildBot,
-                            onRestartChildBot = factoryVm::restartChildBot,
-                            onOpenBot = { factoryVm.selectBot(it) }
-                        )
-
-                        GuardTab.LOGS -> LogsScreen(
-                            logs = logs,
-                            onClearLogs = viewModel::clearAllLogs
-                        )
-
-                        GuardTab.SETTINGS -> SettingsScreen(
-                            prefs = prefs,
-                            globalDevs = globalDevs,
-                            forceSubTestResult = forceSubTestResult,
-                            isTestingForceSub = isTestingForceSub,
-                            onSetDarkTheme = viewModel::setDarkTheme,
-                            onSetAutoBoot = viewModel::setAutoStartOnBoot,
-                            onSetChannelUrl = viewModel::setDefaultChannelUrl,
-                            onSaveGlobalForceSub = viewModel::saveGlobalForceSub,
-                            onTestGlobalForceSub = viewModel::testGlobalForceSubChannel,
-                            onAddGlobalDev = viewModel::addGlobalDev,
-                            onRemoveGlobalDev = viewModel::removeGlobalDev,
-                            onResetBot = viewModel::disconnectAndResetCredentials
+                            caInfo = caInfo,
+                            onInstallCa = {
+                                runCatching { context.startActivity(app.ca.buildInstallCertIntent()) }
+                                    .onFailure { viewModel.notify("تعذر فتح مثبّت الشهادات — جرّب زر المشاركة") }
+                            },
+                            onShareCa = {
+                                runCatching {
+                                    context.startActivity(Intent.createChooser(app.ca.buildShareCertIntent(), "مشاركة شهادة NetPulse CA"))
+                                }.onFailure { viewModel.notify("تعذر مشاركة ملف الشهادة") }
+                            },
+                            onRegenerateCa = viewModel::regenerateCa,
+                            onSavePort = viewModel::updateProxyPort,
+                            onToggleSslDecrypt = viewModel::updateSslDecryption,
+                            onToggleBlockQuic = viewModel::updateBlockQuic,
+                            onToggleCaptureDns = viewModel::updateCaptureDns,
+                            onToggleCaptureSni = viewModel::updateCaptureSni,
+                            onToggleDarkTheme = viewModel::updateDarkTheme,
+                            onClearAllFlows = viewModel::clearAllFlows,
+                            onCopied = viewModel::notify
                         )
                     }
                 }

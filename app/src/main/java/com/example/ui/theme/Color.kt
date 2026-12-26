@@ -2,57 +2,42 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Obsidian Cyber-Guard Command Center (Dark)
-val GuardObsidianBg = Color(0xFF070C14)
-val GuardSurface = Color(0xFF0F1724)
-val GuardSurfaceElevated = Color(0xFF152032)
-val GuardSurfaceHigh = Color(0xFF1B2940)
-val GuardBorder = Color(0xFF23344D)
-val GuardBorderSubtle = Color(0xFF182438)
+// NetPulse Obsidian Dark Palette (Reqable / Burp Pro inspired)
+val PulseBgDark = Color(0xFF070C17)
+val PulseSurfaceDark = Color(0xFF0E1626)
+val PulseSurfaceElevatedDark = Color(0xFF162136)
+val PulseBorderDark = Color(0xFF26354D)
+val PulseBorderSubtleDark = Color(0xFF1A2639)
 
-// Telegram Cyan + Shield Emerald accents
-val TelegramCyan = Color(0xFF0EA5E9)
-val TelegramCyanBright = Color(0xFF38BDF8)
-val TelegramCyanContainer = Color(0xFF0C2D48)
+val PulseTextPrimaryDark = Color(0xFFF1F5F9)
+val PulseTextSecondaryDark = Color(0xFF94A3B8)
 
-val ShieldEmerald = Color(0xFF10B981)
-val ShieldEmeraldBright = Color(0xFF34D399)
-val ShieldEmeraldContainer = Color(0xFF0A2E23)
+// Brand Accents
+val PulseAmber = Color(0xFFF59E0B)
+val PulseAmberBright = Color(0xFFFBBF24)
+val PulseAmberContainer = Color(0xFF3B2806)
 
-val GuardAmber = Color(0xFFF59E0B)
-val GuardAmberBright = Color(0xFFFBBF24)
-val GuardAmberContainer = Color(0xFF362506)
+val PulseCyan = Color(0xFF06B6D4)
+val PulseCyanBright = Color(0xFF22D3EE)
+val PulseCyanContainer = Color(0xFF083344)
 
-val GuardCrimson = Color(0xFFEF4444)
-val GuardCrimsonBright = Color(0xFFF87171)
-val GuardCrimsonContainer = Color(0xFF381214)
+val PulseEmerald = Color(0xFF10B981)
+val PulseEmeraldBright = Color(0xFF34D399)
+val PulseEmeraldContainer = Color(0xFF052E23)
 
-val GuardViolet = Color(0xFF8B5CF6)
-val GuardVioletContainer = Color(0xFF241645)
+val PulseCrimson = Color(0xFFEF4444)
+val PulseCrimsonBright = Color(0xFFF87171)
+val PulseCrimsonContainer = Color(0xFF3B0E11)
 
-val GuardTextPrimaryDark = Color(0xFFF1F5F9)
-val GuardTextSecondaryDark = Color(0xFF94A3B8)
-val GuardTextMutedDark = Color(0xFF64748B)
+val PulseViolet = Color(0xFF8B5CF6)
+val PulseVioletBright = Color(0xFFA78BFA)
+val PulseVioletContainer = Color(0xFF2E1065)
 
-// Crisp Porcelain Light Mode
-val GuardLightBg = Color(0xFFF1F5F9)
-val GuardLightSurface = Color(0xFFFFFFFF)
-val GuardLightSurfaceElevated = Color(0xFFF8FAFC)
-val GuardLightBorder = Color(0xFFCBD5E1)
-val GuardLightBorderSubtle = Color(0xFFE2E8F0)
-
-val TelegramCyanLight = Color(0xFF0284C7)
-val TelegramCyanLightContainer = Color(0xFFE0F2FE)
-val ShieldEmeraldLight = Color(0xFF059669)
-val ShieldEmeraldLightContainer = Color(0xFFD1FAE5)
-val GuardAmberLight = Color(0xFFD97706)
-val GuardAmberLightContainer = Color(0xFFFEF3C7)
-val GuardCrimsonLight = Color(0xFFDC2626)
-val GuardCrimsonLightContainer = Color(0xFFFEE2E2)
-
-val GuardTextPrimaryLight = Color(0xFF0F172A)
-val GuardTextSecondaryLight = Color(0xFF475569)
-
-// Console / Log surface
-val LogTerminalBg = Color(0xFF05080F)
-val LogTerminalBorder = Color(0xFF1C2940)
+// Light Theme
+val PulseBgLight = Color(0xFFF8FAFC)
+val PulseSurfaceLight = Color(0xFFFFFFFF)
+val PulseSurfaceElevatedLight = Color(0xFFF1F5F9)
+val PulseBorderLight = Color(0xFFCBD5E1)
+val PulseBorderSubtleLight = Color(0xFFE2E8F0)
+val PulseTextPrimaryLight = Color(0xFF0F172A)
+val PulseTextSecondaryLight = Color(0xFF475569)

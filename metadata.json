@@ -1,6 +1,6 @@
 {
-  "name": "درع تلجرام",
-  "description": "تطبيق بوت حماية جروبات وقنوات تلجرام احترافي متكامل، تحكم كامل عبر الأزرار داخل التطبيق وتلجرام مع عزل تام لكل مجموعة، ترحيب بصورة، أقفال شاملة، إنذارات، كابتشا، اشتراك إجباري، ردود مخصصة ومحرك اتصال حقيقي سريع.",
+  "name": "NetPulse",
+  "description": "محلل وبروكسي HTTP/HTTPS احترافي بدون روت بأسلوب Reqable وBurp Suite: VpnService مع اختيار تطبيق محدد، فك تشفير HTTPS بشهادة CA محلية حقيقية، Repeater، قواعد Rewrite وBreakpoint، تحليل DNS/SNI، فك التشفير، وتصدير cURL/Python/HAR.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

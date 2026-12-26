@@ -9,61 +9,61 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-private val GuardDarkColorScheme = darkColorScheme(
-    primary = TelegramCyan,
-    onPrimary = Color.White,
-    primaryContainer = TelegramCyanContainer,
-    onPrimaryContainer = TelegramCyanBright,
-    secondary = ShieldEmerald,
-    onSecondary = Color(0xFF022C22),
-    secondaryContainer = ShieldEmeraldContainer,
-    onSecondaryContainer = ShieldEmeraldBright,
-    tertiary = GuardAmber,
-    onTertiary = Color(0xFF281900),
-    tertiaryContainer = GuardAmberContainer,
-    onTertiaryContainer = GuardAmberBright,
-    error = GuardCrimson,
+private val NetPulseDarkScheme = darkColorScheme(
+    primary = PulseAmber,
+    onPrimary = Color(0xFF1B1000),
+    primaryContainer = PulseAmberContainer,
+    onPrimaryContainer = PulseAmberBright,
+    secondary = PulseCyan,
+    onSecondary = Color(0xFF041C24),
+    secondaryContainer = PulseCyanContainer,
+    onSecondaryContainer = PulseCyanBright,
+    tertiary = PulseEmerald,
+    onTertiary = Color(0xFF02261A),
+    tertiaryContainer = PulseEmeraldContainer,
+    onTertiaryContainer = PulseEmeraldBright,
+    error = PulseCrimson,
     onError = Color.White,
-    errorContainer = GuardCrimsonContainer,
-    onErrorContainer = GuardCrimsonBright,
-    background = GuardObsidianBg,
-    onBackground = GuardTextPrimaryDark,
-    surface = GuardSurface,
-    onSurface = GuardTextPrimaryDark,
-    surfaceVariant = GuardSurfaceElevated,
-    onSurfaceVariant = GuardTextSecondaryDark,
-    outline = GuardBorder,
-    outlineVariant = GuardBorderSubtle
+    errorContainer = PulseCrimsonContainer,
+    onErrorContainer = PulseCrimsonBright,
+    background = PulseBgDark,
+    onBackground = PulseTextPrimaryDark,
+    surface = PulseSurfaceDark,
+    onSurface = PulseTextPrimaryDark,
+    surfaceVariant = PulseSurfaceElevatedDark,
+    onSurfaceVariant = PulseTextSecondaryDark,
+    outline = PulseBorderDark,
+    outlineVariant = PulseBorderSubtleDark
 )
 
-private val GuardLightColorScheme = lightColorScheme(
-    primary = TelegramCyanLight,
+private val NetPulseLightScheme = lightColorScheme(
+    primary = Color(0xFFD97706),
     onPrimary = Color.White,
-    primaryContainer = TelegramCyanLightContainer,
-    onPrimaryContainer = TelegramCyanLight,
-    secondary = ShieldEmeraldLight,
+    primaryContainer = Color(0xFFFEF3C7),
+    onPrimaryContainer = Color(0xFF78350F),
+    secondary = Color(0xFF0891B2),
     onSecondary = Color.White,
-    secondaryContainer = ShieldEmeraldLightContainer,
-    onSecondaryContainer = ShieldEmeraldLight,
-    tertiary = GuardAmberLight,
+    secondaryContainer = Color(0xFFCFFAFE),
+    onSecondaryContainer = Color(0xFF155E75),
+    tertiary = Color(0xFF059669),
     onTertiary = Color.White,
-    tertiaryContainer = GuardAmberLightContainer,
-    onTertiaryContainer = GuardAmberLight,
-    error = GuardCrimsonLight,
+    tertiaryContainer = Color(0xFFD1FAE5),
+    onTertiaryContainer = Color(0xFF065F46),
+    error = Color(0xFFDC2626),
     onError = Color.White,
-    errorContainer = GuardCrimsonLightContainer,
-    onErrorContainer = GuardCrimsonLight,
-    background = GuardLightBg,
-    onBackground = GuardTextPrimaryLight,
-    surface = GuardLightSurface,
-    onSurface = GuardTextPrimaryLight,
-    surfaceVariant = GuardLightSurfaceElevated,
-    onSurfaceVariant = GuardTextSecondaryLight,
-    outline = GuardLightBorder,
-    outlineVariant = GuardLightBorderSubtle
+    errorContainer = Color(0xFFFEE2E2),
+    onErrorContainer = Color(0xFF991B1B),
+    background = PulseBgLight,
+    onBackground = PulseTextPrimaryLight,
+    surface = PulseSurfaceLight,
+    onSurface = PulseTextPrimaryLight,
+    surfaceVariant = PulseSurfaceElevatedLight,
+    onSurfaceVariant = PulseTextSecondaryLight,
+    outline = PulseBorderLight,
+    outlineVariant = PulseBorderSubtleLight
 )
 
-private val GuardShapes = Shapes(
+private val NetPulseShapes = Shapes(
     extraSmall = RoundedCornerShape(6.dp),
     small = RoundedCornerShape(10.dp),
     medium = RoundedCornerShape(14.dp),
@@ -72,14 +72,14 @@ private val GuardShapes = Shapes(
 )
 
 @Composable
-fun GuardBotTheme(
+fun NetPulseTheme(
     darkTheme: Boolean = true,
     content: @Composable () -> Unit
 ) {
     MaterialTheme(
-        colorScheme = if (darkTheme) GuardDarkColorScheme else GuardLightColorScheme,
-        typography = GuardTypography,
-        shapes = GuardShapes,
+        colorScheme = if (darkTheme) NetPulseDarkScheme else NetPulseLightScheme,
+        typography = NetPulseTypography,
+        shapes = NetPulseShapes,
         content = content
     )
 }
