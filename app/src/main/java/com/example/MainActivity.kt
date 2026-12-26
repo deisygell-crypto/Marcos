@@ -121,6 +121,10 @@ private fun CameraMoodRoot(viewModel: CameraViewModel) {
     val bokehStyle by viewModel.bokehStyle.collectAsStateWithLifecycle()
     val studioLight by viewModel.studioLight.collectAsStateWithLifecycle()
     val focusBackground by viewModel.focusBackground.collectAsStateWithLifecycle()
+    val autoColorEnabled by viewModel.autoColorEnabled.collectAsStateWithLifecycle()
+    val stabilizationEnabled by viewModel.stabilizationEnabled.collectAsStateWithLifecycle()
+    val bokehStatus by viewModel.bokehStatus.collectAsStateWithLifecycle()
+    val stabilityTelemetry by viewModel.stabilityTelemetry.collectAsStateWithLifecycle()
     val beauty by viewModel.beauty.collectAsStateWithLifecycle()
     val livePreviewBitmap by viewModel.livePreviewBitmap.collectAsStateWithLifecycle()
     val pro by viewModel.pro.collectAsStateWithLifecycle()
@@ -190,6 +194,10 @@ private fun CameraMoodRoot(viewModel: CameraViewModel) {
                         bokehStyle = bokehStyle,
                         studioLight = studioLight,
                         focusBackground = focusBackground,
+                        autoColorEnabled = autoColorEnabled,
+                        stabilizationEnabled = stabilizationEnabled,
+                        bokehStatus = bokehStatus,
+                        stabilityTelemetry = stabilityTelemetry,
                         beauty = beauty,
                         livePreviewBitmap = livePreviewBitmap,
                         pro = pro,
@@ -209,6 +217,8 @@ private fun CameraMoodRoot(viewModel: CameraViewModel) {
                         onSetBokehStyle = viewModel::setBokehStyle,
                         onToggleStudioLight = viewModel::toggleStudioLight,
                         onToggleFocusBackground = viewModel::toggleFocusBackground,
+                        onToggleAutoColor = viewModel::toggleAutoColor,
+                        onToggleStabilization = viewModel::toggleStabilization,
                         onUpdateBeauty = viewModel::updateBeauty,
                         onUpdatePro = viewModel::updatePro,
                         onCapabilitiesUpdated = viewModel::updateCapabilities,

@@ -290,8 +290,8 @@ fun DarkroomEditorScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column {
-                                        Text("عزل البورتريه بعد التصوير", style = MaterialTheme.typography.titleSmall)
-                                        Text("يعزل الشخص ذكياً مع تنعيم الخلفية", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("عزل البورتريه والعناصر بعد التصوير", style = MaterialTheme.typography.titleSmall)
+                                        Text("يعزل العنصر أو الشخص كاملاً مع حماية الحواف", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     Switch(
                                         checked = state.params.bokehEnabled,
@@ -315,12 +315,23 @@ fun DarkroomEditorScreen(
                                             )
                                         }
                                     }
-                                    Slider(
-                                        value = state.params.apertureF,
-                                        onValueChange = { f -> onUpdateParams { it.copy(apertureF = f) } },
-                                        valueRange = 1.2f..11f,
-                                        colors = SliderDefaults.colors(thumbColor = MoodGold, activeTrackColor = MoodGold)
-                                    )
+                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text("f/1.2", color = MoodGold, fontFamily = MonoOpticsFamily, fontSize = 10.sp)
+                                            Slider(
+                                                value = state.params.apertureF,
+                                                onValueChange = { f -> onUpdateParams { it.copy(apertureF = f) } },
+                                                valueRange = 1.2f..16f,
+                                                colors = SliderDefaults.colors(thumbColor = MoodGold, activeTrackColor = MoodGold),
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Text("f/16", color = Color.White.copy(alpha = 0.6f), fontFamily = MonoOpticsFamily, fontSize = 10.sp)
+                                        }
+                                    }
                                     Row(
                                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -333,7 +344,7 @@ fun DarkroomEditorScreen(
                                         FilterChip(
                                             selected = state.params.focusBackground,
                                             onClick = { onUpdateParams { it.copy(focusBackground = !it.focusBackground) } },
-                                            label = { Text(if (state.params.focusBackground) "تركيز: خلفية" else "تركيز: شخص") }
+                                            label = { Text(if (state.params.focusBackground) "تركيز: خلفية" else "تركيز: عنصر") }
                                         )
                                         BokehStyle.entries.forEach { st ->
                                             FilterChip(
@@ -389,6 +400,22 @@ fun DarkroomEditorScreen(
                                 .padding(horizontal = 14.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
+                            item {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text("ضبط الألوان التلقائي (Auto Color)", style = MaterialTheme.typography.titleSmall, color = MoodGold)
+                                        Text("تصحيح تلقائي للبياض والتباين والتفاصيل", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Switch(
+                                        checked = state.params.autoTune,
+                                        onCheckedChange = { on -> onUpdateParams { it.copy(autoTune = on) } }
+                                    )
+                                }
+                            }
                             item { AdjustSlider("التعريض (Exposure)", state.params.exposure, -1.2f..1.2f) { v -> onUpdateParams { it.copy(exposure = v) } } }
                             item { AdjustSlider("البريق (Brilliance)", state.params.brilliance, -1f..1f) { v -> onUpdateParams { it.copy(brilliance = v) } } }
                             item { AdjustSlider("الإبرازات (Highlights)", state.params.highlights, -1f..1f) { v -> onUpdateParams { it.copy(highlights = v) } } }

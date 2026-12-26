@@ -206,8 +206,9 @@ data class EditParams(
     val sharpness: Float = 0.15f,  // 0 .. +1
     val vignette: Float = 0f,      // 0 .. +1
     val grain: Float = 0f,         // 0 .. +1
+    val autoTune: Boolean = false,
     val bokehEnabled: Boolean = false,
-    val apertureF: Float = 1.8f,   // f/1.2 .. f/16
+    val apertureF: Float = 2.0f,   // f/1.2 .. f/16
     val bokehStyle: BokehStyle = BokehStyle.CREAMY,
     val studioLight: Boolean = false,
     val focusBackground: Boolean = false,
@@ -247,6 +248,8 @@ data class HardwareCapabilities(
     val supportsHardwareHdr: Boolean = false,
     val supportsHardwareNight: Boolean = false,
     val supportsFaceRetouch: Boolean = false,
+    val supportsOis: Boolean = false,
+    val supportsEis: Boolean = false,
     val minZoom: Float = 1f,
     val maxZoom: Float = 8f,
     val isoMin: Int = 50,

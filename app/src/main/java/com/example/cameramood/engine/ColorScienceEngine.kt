@@ -8,16 +8,31 @@ import android.graphics.Typeface
 import com.example.cameramood.model.EditParams
 import com.example.cameramood.model.ExifMetadata
 import kotlin.math.abs
+import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sqrt
 
 /**
+ * Computed real scene statistics for automatic flagship-grade color balancing.
+ */
+data class AutoColorStats(
+    val rGain: Float = 1f,
+    val gGain: Float = 1f,
+    val bGain: Float = 1f,
+    val blackPoint: Float = 0f,
+    val whitePoint: Float = 1f,
+    val gamma: Float = 1f,
+    val satBoost: Float = 1f
+)
+
+/**
  * Real pixel-level computational color science & rendering pipeline:
+ * - True Auto Color Engine (0.8%-99.2% Percentile Auto-Levels + Hybrid Gray-World AWB + Smart Gamma)
  * - Photographic Tone Curve (iPhone Smart HDR style highlight pull + shadow lift + brilliance)
  * - Skin-Tone Guard (keeps natural human skin tones intact during vibrance/warmth grading)
- * - Unsharp-mask luminance clarity & micro-contrast sharpening
+ * - High-precision luminance Unsharp Mask detail & micro-contrast sharpening
  * - Radial optical vignette & organic film grain
  * - Multi-frame Night Burst pixel fusion for low-light noise reduction
  * - Flagship Vivo/iPhone-inspired EXIF watermark frame renderer
@@ -25,30 +40,164 @@ import kotlin.math.sqrt
  */
 object ColorScienceEngine {
 
-    fun applyAdjustments(src: Bitmap, params: EditParams, isLivePreview: Boolean = false): Bitmap {
+    /**
+     * Analyzes actual image pixels (subsampled) to compute real automatic exposure levels,
+     * hybrid Gray-World / White-Patch white balance gains, and adaptive dynamic-range gamma.
+     */
+    fun analyzeAutoColor(src: Bitmap): AutoColorStats {
+        val sw = min(96, src.width).coerceAtLeast(16)
+        val sh = min(96, src.height).coerceAtLeast(16)
+        val sample = Bitmap.createScaledBitmap(src, sw, sh, true)
+        val px = IntArray(sw * sh)
+        sample.getPixels(px, 0, sw, 0, 0, sw, sh)
+        if (sample !== src) sample.recycle()
+
+        val lumaHist = IntArray(256)
+        var sumR = 0.0
+        var sumG = 0.0
+        var sumB = 0.0
+        var wbWeight = 0.0
+        var satSum = 0.0
+
+        for (c in px) {
+            val r = (c shr 16) and 0xFF
+            val g = (c shr 8) and 0xFF
+            val b = c and 0xFF
+            val luma = (0.299f * r + 0.587f * g + 0.114f * b).toInt().coerceIn(0, 255)
+            lumaHist[luma]++
+
+            val maxC = max(r, max(g, b))
+            val minC = min(r, min(g, b))
+            val chroma = maxC - minC
+            satSum += if (maxC > 0) chroma.toFloat() / maxC else 0f
+
+            // Exclude deep shadows, clipped highlights, and overly saturated objects from WB estimation
+            if (luma in 28..238 && chroma < 95) {
+                sumR += r
+                sumG += g
+                sumB += b
+                wbWeight += 1.0
+            }
+        }
+
+        val total = px.size
+        val lowTarget = (total * 0.008f).toInt()
+        val highTarget = (total * 0.992f).toInt()
+
+        var acc = 0
+        var blackIdx = 0
+        var whiteIdx = 255
+        var foundLow = false
+        for (i in 0..255) {
+            acc += lumaHist[i]
+            if (!foundLow && acc >= lowTarget) {
+                blackIdx = i
+                foundLow = true
+            }
+            if (acc >= highTarget) {
+                whiteIdx = i
+                break
+            }
+        }
+
+        // Prevent overly aggressive crushing on already high-contrast or dark scenes
+        val blackPoint = (blackIdx / 255f).coerceIn(0f, 0.22f)
+        val whitePoint = (whiteIdx / 255f).coerceIn(0.68f, 1.0f)
+
+        // Compute normalized mean luminance after black/white stretch to pick smart gamma
+        val span = (whitePoint - blackPoint).coerceAtLeast(0.45f)
+        var meanStretched = 0.0
+        for (i in 0..255) {
+            if (lumaHist[i] == 0) continue
+            val norm = ((i / 255f) - blackPoint) / span
+            meanStretched += norm.coerceIn(0f, 1f) * lumaHist[i]
+        }
+        val avgLuma = (meanStretched / total).toFloat().coerceIn(0.18f, 0.85f)
+        // Target natural bright-neutral midtone (~0.49) like iPhone Smart HDR
+        val rawGamma = (ln(0.49) / ln(avgLuma.toDouble())).toFloat()
+        val gamma = rawGamma.coerceIn(0.76f, 1.28f)
+
+        // Hybrid Gray-World white balance with conservative damping to preserve natural warmth
+        var rGain = 1f
+        var gGain = 1f
+        var bGain = 1f
+        if (wbWeight > total * 0.12) {
+            val avgR = (sumR / wbWeight).toFloat().coerceAtLeast(1f)
+            val avgG = (sumG / wbWeight).toFloat().coerceAtLeast(1f)
+            val avgB = (sumB / wbWeight).toFloat().coerceAtLeast(1f)
+            val avgGray = (avgR + avgG + avgB) / 3f
+            // Blend 68% toward neutral gray so tungsten/yellow indoor haze becomes clean & natural
+            rGain = (1f + ((avgGray / avgR) - 1f) * 0.68f).coerceIn(0.84f, 1.20f)
+            gGain = (1f + ((avgGray / avgG) - 1f) * 0.68f).coerceIn(0.88f, 1.14f)
+            bGain = (1f + ((avgGray / avgB) - 1f) * 0.68f).coerceIn(0.82f, 1.24f)
+        }
+
+        // Boost flat/muddy scenes modestly, leave vivid scenes untouched
+        val avgSat = (satSum / total).toFloat()
+        val satBoost = when {
+            avgSat < 0.18f -> 1.18f
+            avgSat < 0.28f -> 1.11f
+            else -> 1.04f
+        }
+
+        return AutoColorStats(
+            rGain = rGain,
+            gGain = gGain,
+            bGain = bGain,
+            blackPoint = blackPoint,
+            whitePoint = whitePoint,
+            gamma = gamma,
+            satBoost = satBoost
+        )
+    }
+
+    fun applyAdjustments(
+        src: Bitmap,
+        params: EditParams,
+        isLivePreview: Boolean = false,
+        autoStatsOverride: AutoColorStats? = null
+    ): Bitmap {
         val w = src.width
         val h = src.height
         val pixels = IntArray(w * h)
         src.getPixels(pixels, 0, w, 0, 0, w, h)
 
+        val autoStats = if (params.autoTune) {
+            autoStatsOverride ?: analyzeAutoColor(src)
+        } else null
+
         val mood = params.mood
         val exposureMul = 2f.pow((params.exposure).coerceIn(-1.5f, 1.5f))
-        val contrast = (mood.contrast + params.contrast * 0.48f).coerceIn(0.6f, 1.85f)
-        val sat = (mood.saturation + params.saturation * 0.7f).coerceIn(0f, 1.95f)
+        val contrast = (mood.contrast + params.contrast * 0.48f + if (autoStats != null) 0.05f else 0f).coerceIn(0.6f, 1.85f)
+        val sat = (mood.saturation + params.saturation * 0.7f).let {
+            if (autoStats != null && mood.saturation > 0f) it * autoStats.satBoost else it
+        }.coerceIn(0f, 1.95f)
         val warmth = (mood.warmth + params.warmth * 0.5f).coerceIn(-0.85f, 0.85f)
-        val shadowLift = (mood.shadowsLift + params.shadows * 0.3f + params.brilliance * 0.16f).coerceIn(-0.35f, 0.45f)
-        val highlightPull = (mood.highlightsPull - params.highlights * 0.28f - params.brilliance * 0.1f).coerceIn(-0.45f, 0.35f)
-        val vibrance = mood.vibrance + (params.brilliance * 0.12f).coerceAtLeast(0f)
+        val shadowLift = (mood.shadowsLift + params.shadows * 0.3f + params.brilliance * 0.16f + if (autoStats != null) 0.06f else 0f).coerceIn(-0.35f, 0.45f)
+        val highlightPull = (mood.highlightsPull - params.highlights * 0.28f - params.brilliance * 0.1f - if (autoStats != null) 0.06f else 0f).coerceIn(-0.45f, 0.35f)
+        val vibrance = mood.vibrance + (params.brilliance * 0.12f).coerceAtLeast(0f) + if (autoStats != null) 0.08f else 0f
         val vignetteAmt = (mood.vignette + params.vignette * 0.6f + if (params.studioLight) 0.18f else 0f).coerceIn(0f, 0.88f)
         val grainAmt = if (isLivePreview) 0f else (mood.grain + params.grain * 0.45f).coerceIn(0f, 0.55f)
 
-        // Precompute 1D luminance tone curve LUT with soft filmic highlight roll-off
+        val bp = autoStats?.blackPoint ?: 0f
+        val span = ((autoStats?.whitePoint ?: 1f) - bp).coerceAtLeast(0.45f)
+        val gamma = autoStats?.gamma ?: 1f
+        val rGain = autoStats?.rGain ?: 1f
+        val gGain = autoStats?.gGain ?: 1f
+        val bGain = autoStats?.bGain ?: 1f
+
+        // Precompute 1D luminance tone curve LUT with Auto-Levels, Gamma, & soft highlight shoulder
         val lut = FloatArray(256)
         for (i in 0..255) {
-            var v = (i / 255f) * exposureMul
-            // Soft highlight shoulder prevents chalky blown-out skin/sky
+            var v = (i / 255f)
+            if (autoStats != null) {
+                v = ((v - bp) / span).coerceIn(0f, 1f)
+                v = v.pow(gamma)
+            }
+            v *= exposureMul
+            // Soft highlight shoulder prevents chalky blown-out skin/sky/white chargers
             if (v > 0.78f) {
-                v = 0.78f + (v - 0.78f) / (1f + (v - 0.78f) * 1.4f)
+                v = 0.78f + (v - 0.78f) / (1f + (v - 0.78f) * 1.45f)
             }
             v = v.coerceIn(0f, 1f)
             val sMask = (1f - v) * (1f - v)
@@ -76,9 +225,9 @@ object ColorScienceEngine {
                 val g0 = (c shr 8) and 0xFF
                 val b0 = c and 0xFF
 
-                var r = lut[r0]
-                var g = lut[g0]
-                var b = lut[b0]
+                var r = (lut[r0] * rGain).coerceIn(0f, 1f)
+                var g = (lut[g0] * gGain).coerceIn(0f, 1f)
+                var b = (lut[b0] * bGain).coerceIn(0f, 1f)
 
                 val lum = 0.299f * r + 0.587f * g + 0.114f * b
 
@@ -90,7 +239,6 @@ object ColorScienceEngine {
                     g += warmth * 0.025f * warmScale
                     b -= warmth * 0.105f * warmScale
 
-                    // Flagship split-tone: subtle cool shadows + golden warm highlights
                     if (cinemaSplit) {
                         val sW = (1f - lum) * (1f - lum)
                         val hW = lum * lum
@@ -99,7 +247,6 @@ object ColorScienceEngine {
                         g += hW * 0.015f
                     }
 
-                    // Skin-tone guard keeps faces luminous and natural instead of neon orange
                     val isSkin = mood.skinProtect &&
                         r > 0.22f && r > g && g > b &&
                         (r - g) > 0.035f && (r - b) > 0.09f &&
@@ -108,9 +255,9 @@ object ColorScienceEngine {
                     val maxC = max(r, max(g, b))
                     val minC = min(r, min(g, b))
                     val curSat = maxC - minC
-                    val vibBoost = vibrance * (1f - curSat) * (if (isSkin) 0.35f else 1f)
+                    val vibBoost = vibrance * (1f - curSat) * (if (isSkin) 0.32f else 1f)
                     val finalSat = (sat + vibBoost).let {
-                        if (isSkin && it > 1.07f) 1.07f + (it - 1.07f) * 0.28f else it
+                        if (isSkin && it > 1.07f) 1.07f + (it - 1.07f) * 0.26f else it
                     }
                     r = lum + (r - lum) * finalSat
                     g = lum + (g - lum) * finalSat
@@ -120,7 +267,7 @@ object ColorScienceEngine {
                 if (vignetteAmt > 0.005f) {
                     val dx = x - cx
                     val dNorm = (dx * dx + dySq) * invMaxDistSq
-                    val vig = (1f - vignetteAmt * dNorm * dNorm * 1.15f).coerceIn(0.26f, 1f)
+                    val vig = (1f - vignetteAmt * dNorm * dNorm * 1.15f).coerceIn(0.28f, 1f)
                     r *= vig; g *= vig; b *= vig
                 }
 
@@ -137,8 +284,13 @@ object ColorScienceEngine {
             }
         }
 
-        val finalPixels = if (!isLivePreview && params.sharpness > 0.04f) {
-            applySharpen(pixels, w, h, (params.sharpness * 0.58f).coerceIn(0f, 0.68f))
+        val sharpAmount = if (!isLivePreview) {
+            (params.sharpness * 0.65f + if (params.autoTune) 0.14f else 0f).coerceIn(0f, 0.78f)
+        } else {
+            if (params.autoTune) 0.18f else 0f
+        }
+        val finalPixels = if (sharpAmount > 0.04f) {
+            applyAdaptiveSharpen(pixels, w, h, sharpAmount)
         } else {
             pixels
         }
@@ -148,8 +300,13 @@ object ColorScienceEngine {
         return out
     }
 
-    private fun applySharpen(src: IntArray, w: Int, h: Int, amount: Float): IntArray {
+    /**
+     * Thresholded Unsharp Mask sharpens genuine object/hair/text edges while leaving
+     * flat backgrounds and skin noise-free without ugly white halos.
+     */
+    private fun applyAdaptiveSharpen(src: IntArray, w: Int, h: Int, amount: Float): IntArray {
         val out = src.clone()
+        val threshold = 4 // Ignore sensor grain fluctuations smaller than 4/255
         for (y in 1 until h - 1) {
             val row = y * w
             val up = (y - 1) * w
@@ -166,9 +323,14 @@ object ColorScienceEngine {
                 val avgG = (((n1 shr 8) and 0xFF) + ((n2 shr 8) and 0xFF) + ((n3 shr 8) and 0xFF) + ((n4 shr 8) and 0xFF)) shr 2
                 val avgB = ((n1 and 0xFF) + (n2 and 0xFF) + (n3 and 0xFF) + (n4 and 0xFF)) shr 2
 
-                val nr = (cr + ((cr - avgR) * amount)).toInt().coerceIn(0, 255)
-                val ng = (cg + ((cg - avgG) * amount)).toInt().coerceIn(0, 255)
-                val nb = (cb + ((cb - avgB) * amount)).toInt().coerceIn(0, 255)
+                val dR = cr - avgR
+                val dG = cg - avgG
+                val dB = cb - avgB
+                if (abs(dR) + abs(dG) + abs(dB) < threshold * 3) continue
+
+                val nr = (cr + (dR * amount).coerceIn(-36f, 36f)).toInt().coerceIn(0, 255)
+                val ng = (cg + (dG * amount).coerceIn(-36f, 36f)).toInt().coerceIn(0, 255)
+                val nb = (cb + (dB * amount).coerceIn(-36f, 36f)).toInt().coerceIn(0, 255)
                 out[row + x] = (0xFF shl 24) or (nr shl 16) or (ng shl 8) or nb
             }
         }

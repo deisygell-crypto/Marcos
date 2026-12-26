@@ -136,6 +136,7 @@ dependencies {
   implementation(libs.androidx.camera.view)
   implementation(libs.androidx.exifinterface)
   implementation(libs.mlkit.segmentation.selfie)
+  implementation(libs.mlkit.subject.segmentation)
   implementation(libs.androidx.compose.material.icons.core)
   implementation(libs.androidx.compose.material.icons.extended)
   implementation(libs.androidx.compose.material3)

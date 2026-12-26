@@ -73,11 +73,15 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.rememberAsyncImagePainter
 import com.example.cameramood.data.CameraSettings
 import com.example.cameramood.engine.BeautyParams
+import com.example.cameramood.engine.BokehEngineStatus
 import com.example.cameramood.engine.CameraMoodEngine
+import com.example.cameramood.engine.StabilityTelemetry
 import android.graphics.Bitmap
+import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.CenterFocusStrong
 import androidx.compose.material.icons.outlined.FaceRetouchingNatural
 import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Vibration
 import com.example.cameramood.model.AspectRatioOption
 import com.example.cameramood.model.BokehStyle
 import com.example.cameramood.model.CameraMode
@@ -117,6 +121,10 @@ fun CameraScreen(
     bokehStyle: BokehStyle,
     studioLight: Boolean,
     focusBackground: Boolean,
+    autoColorEnabled: Boolean,
+    stabilizationEnabled: Boolean,
+    bokehStatus: BokehEngineStatus,
+    stabilityTelemetry: StabilityTelemetry,
     beauty: BeautyParams,
     livePreviewBitmap: Bitmap?,
     pro: ProControlsState,
@@ -136,6 +144,8 @@ fun CameraScreen(
     onSetBokehStyle: (BokehStyle) -> Unit,
     onToggleStudioLight: () -> Unit,
     onToggleFocusBackground: () -> Unit,
+    onToggleAutoColor: () -> Unit,
+    onToggleStabilization: () -> Unit,
     onUpdateBeauty: ((BeautyParams) -> BeautyParams) -> Unit,
     onUpdatePro: ((ProControlsState) -> ProControlsState) -> Unit,
     onCapabilitiesUpdated: (HardwareCapabilities) -> Unit,
@@ -165,7 +175,7 @@ fun CameraScreen(
     }
 
     LaunchedEffect(
-        cameraReady, isFront, mode, aspectRatio, settings.preferHardwareExtensions,
+        cameraReady, isFront, mode, aspectRatio, settings.preferHardwareExtensions, stabilizationEnabled,
         pro.manualEnabled, pro.iso, pro.shutterNs, pro.autoWhiteBalance, pro.kelvin
     ) {
         if (cameraReady) {
@@ -177,6 +187,7 @@ fun CameraScreen(
                 aspect = aspectRatio,
                 flashMode = flashMode,
                 preferHwExtensions = settings.preferHardwareExtensions,
+                stabilizationEnabled = stabilizationEnabled,
                 pro = pro,
                 onZoomChanged = onZoomChanged
             )
@@ -319,36 +330,105 @@ fun CameraScreen(
             }
         }
 
-        // Optical Status Badges Strip
+        // Real Controls & Optical Status Strip (Auto Color + Stabilization + Optics)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // Strong Real Auto Color Toggle
+            Surface(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onToggleAutoColor)
+                    .testTag("cam_auto_color_button"),
+                color = if (autoColorEnabled) MoodGold.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f),
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(0.8.dp, if (autoColorEnabled) MoodGold else Color.White.copy(alpha = 0.16f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        Icons.Outlined.AutoFixHigh,
+                        contentDescription = "ضبط الألوان التلقائي",
+                        tint = if (autoColorEnabled) MoodGold else Color.White.copy(alpha = 0.7f),
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = if (autoColorEnabled) "ضبط تلقائي" else "يدوي",
+                        color = if (autoColorEnabled) MoodGold else Color.White.copy(alpha = 0.8f),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            // Real Hardware + Sensor Stabilization Toggle
+            val steadyColor = if (stabilityTelemetry.isSteady) Color(0xFF22C55E) else Color(0xFFF59E0B)
+            Surface(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onToggleStabilization)
+                    .testTag("cam_stabilize_button"),
+                color = if (stabilizationEnabled) steadyColor.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.08f),
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(0.8.dp, if (stabilizationEnabled) steadyColor.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.16f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        Icons.Outlined.Vibration,
+                        contentDescription = "تثبيت الاهتزاز",
+                        tint = if (stabilizationEnabled) steadyColor else Color.White.copy(alpha = 0.65f),
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = when {
+                            !stabilizationEnabled -> "تثبيت: إيقاف"
+                            !stabilityTelemetry.hasHardwareSensor -> "تثبيت مفعّل"
+                            stabilityTelemetry.isSteady -> "تثبيت: ثابت"
+                            else -> "تثبيت: اهتزاز"
+                        },
+                        color = if (stabilizationEnabled) Color.White else Color.White.copy(alpha = 0.7f),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     OpticsBadge("MOOD • ${mood.brandTag}", active = true)
+                    if (capabilities.supportsOis) {
+                        OpticsBadge("OIS", active = stabilizationEnabled)
+                    }
                     if (capabilities.supportsHardwareHdr || mode == CameraMode.HDR) {
                         OpticsBadge("HDR", active = mode == CameraMode.HDR)
                     }
-                    if (capabilities.supportsHardwareBokeh || mode == CameraMode.PORTRAIT) {
-                        OpticsBadge("f/${"%.1f".format(Locale.US, apertureF)}", active = mode == CameraMode.PORTRAIT)
+                    if (mode == CameraMode.PORTRAIT) {
+                        OpticsBadge("f/${"%.1f".format(Locale.US, apertureF)}", active = true)
                     }
                     if (mode == CameraMode.NIGHT) {
                         OpticsBadge(if (capabilities.supportsHardwareNight) "HW NIGHT" else "BURST×3", active = true)
                     }
+                    Text(
+                        text = "${"%.1f".format(Locale.US, currentZoom)}×",
+                        color = MoodGold,
+                        fontFamily = MonoOpticsFamily,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
                 }
-            }
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Text(
-                    text = "${"%.1f".format(Locale.US, currentZoom)}×",
-                    color = MoodGold,
-                    fontFamily = MonoOpticsFamily,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
             }
         }
 
@@ -419,6 +499,29 @@ fun CameraScreen(
                             )
                             Text("معاينة حية", color = Color.White, style = MaterialTheme.typography.labelSmall)
                         }
+                    }
+                }
+
+                // Honest real-time portrait segmentation status pill
+                if (mode == CameraMode.PORTRAIT && bokehStatus != BokehEngineStatus.SUBJECT_READY) {
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 12.dp),
+                        color = Color.Black.copy(alpha = 0.68f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(0.8.dp, MoodGold.copy(alpha = 0.6f))
+                    ) {
+                        Text(
+                            text = if (bokehStatus == BokehEngineStatus.NO_SUBJECT_FOUND) {
+                                "وجّه الكاميرا نحو عنصر أو شخص لعزله"
+                            } else {
+                                "جاري تفعيل محرك عزل العناصر الذكي..."
+                            },
+                            color = MoodGold,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
                     }
                 }
 
@@ -554,7 +657,7 @@ fun CameraScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("قوة العزل المباشر (فتحة العدسة)", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium)
+                    Text("قوة العزل المباشر (شخص أو عنصر)", color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.labelMedium)
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         Text(
                             text = "f/${"%.1f".format(Locale.US, apertureF)}",
@@ -565,13 +668,24 @@ fun CameraScreen(
                         )
                     }
                 }
-                Slider(
-                    value = apertureF,
-                    onValueChange = onSetAperture,
-                    valueRange = 1.2f..11f,
-                    colors = SliderDefaults.colors(thumbColor = MoodGold, activeTrackColor = MoodGold),
-                    modifier = Modifier.height(28.dp)
-                )
+                // Optical LTR scale: f/1.2 (strongest blur) -> f/16.0 (sharp)
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("f/1.2", color = MoodGold, fontFamily = MonoOpticsFamily, fontSize = 10.sp)
+                        Slider(
+                            value = apertureF,
+                            onValueChange = onSetAperture,
+                            valueRange = 1.2f..16f,
+                            colors = SliderDefaults.colors(thumbColor = MoodGold, activeTrackColor = MoodGold),
+                            modifier = Modifier.weight(1f).height(28.dp)
+                        )
+                        Text("f/16", color = Color.White.copy(alpha = 0.6f), fontFamily = MonoOpticsFamily, fontSize = 10.sp)
+                    }
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -589,7 +703,7 @@ fun CameraScreen(
                         selected = focusBackground,
                         onClick = onToggleFocusBackground,
                         leadingIcon = { Icon(Icons.Outlined.CenterFocusStrong, contentDescription = null, modifier = Modifier.size(15.dp)) },
-                        label = { Text(if (focusBackground) "تركيز: خلفية" else "تركيز: شخص", fontSize = 11.sp) }
+                        label = { Text(if (focusBackground) "تركيز: خلفية" else "تركيز: عنصر", fontSize = 11.sp) }
                     )
                     BokehStyle.entries.forEach { st ->
                         FilterChip(

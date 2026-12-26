@@ -242,6 +242,8 @@ fun SettingsSheet(
                             Text("قدرات كاميرا هاتفك الفعلية", style = MaterialTheme.typography.titleSmall, color = MoodZeissBlue)
                         }
                         CapRow("عدسة عريضة جداً (Ultra-Wide)", capabilities.hasUltraWide)
+                        CapRow("التثبيت البصري للعدسة (OIS)", capabilities.supportsOis)
+                        CapRow("التثبيت الإلكتروني (EIS)", capabilities.supportsEis)
                         CapRow("امتداد العزل من العتاد (BOKEH)", capabilities.supportsHardwareBokeh)
                         CapRow("امتداد HDR من العتاد", capabilities.supportsHardwareHdr)
                         CapRow("امتداد التصوير الليلي من العتاد", capabilities.supportsHardwareNight)

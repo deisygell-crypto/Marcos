@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
 import android.util.Size
 import androidx.annotation.OptIn
@@ -99,6 +100,9 @@ class CameraMoodEngine(private val context: Context) {
         var expMax = 250_000_000L
         var sensorName = ""
 
+        var supportsOis = false
+        var supportsEis = false
+
         if (info != null) {
             runCatching {
                 val c2 = Camera2CameraInfo.from(info)
@@ -112,6 +116,10 @@ class CameraMoodEngine(private val context: Context) {
                     expMin = expRange.lower.coerceAtLeast(100_000L)
                     expMax = expRange.upper.coerceAtMost(1_000_000_000L)
                 }
+                val oisModes = c2.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION)
+                supportsOis = oisModes?.contains(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON) == true
+                val eisModes = c2.getCameraCharacteristic(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES)
+                supportsEis = eisModes?.contains(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON) == true
                 sensorName = c2.cameraId
             }
         }
@@ -128,6 +136,8 @@ class CameraMoodEngine(private val context: Context) {
             supportsHardwareHdr = hasHdr,
             supportsHardwareNight = hasNight,
             supportsFaceRetouch = hasRetouch,
+            supportsOis = supportsOis,
+            supportsEis = supportsEis,
             minZoom = zoomState?.minZoomRatio ?: 1f,
             maxZoom = (zoomState?.maxZoomRatio ?: 8f).coerceAtMost(20f),
             isoMin = isoMin,
@@ -147,6 +157,7 @@ class CameraMoodEngine(private val context: Context) {
         aspect: AspectRatioOption,
         flashMode: FlashModeOption,
         preferHwExtensions: Boolean,
+        stabilizationEnabled: Boolean = true,
         pro: ProControlsState,
         onZoomChanged: (Float) -> Unit
     ): HardwareCapabilities {
@@ -191,25 +202,72 @@ class CameraMoodEngine(private val context: Context) {
                 }
             )
 
-        if (targetExtension == ExtensionMode.NONE && pro.manualEnabled) {
+        if (targetExtension == ExtensionMode.NONE) {
             val prevC2 = Camera2Interop.Extender(previewBuilder)
             val capC2 = Camera2Interop.Extender(captureBuilder)
+
+            val lensFacingTarget = if (isFront) CameraCharacteristics.LENS_FACING_FRONT else CameraCharacteristics.LENS_FACING_BACK
+            var hwOis = false
+            var hwEis = false
+            var hwEdgeHq = false
+            var hwNrHq = false
+            runCatching {
+                val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+                val id = cm.cameraIdList.firstOrNull { cid ->
+                    cm.getCameraCharacteristics(cid).get(CameraCharacteristics.LENS_FACING) == lensFacingTarget
+                }
+                if (id != null) {
+                    val chars = cm.getCameraCharacteristics(id)
+                    hwOis = chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION)
+                        ?.contains(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON) == true
+                    hwEis = chars.get(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES)
+                        ?.contains(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON) == true
+                    hwEdgeHq = chars.get(CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES)
+                        ?.contains(CaptureRequest.EDGE_MODE_HIGH_QUALITY) == true
+                    hwNrHq = chars.get(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES)
+                        ?.contains(CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY) == true
+                }
+            }
+
             listOf(prevC2, capC2).forEach { ext2 ->
-                ext2.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
-                ext2.setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, pro.iso)
-                ext2.setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, pro.shutterNs)
-                if (pro.autoWhiteBalance) {
-                    ext2.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO)
-                } else {
+                if (hwOis) {
                     ext2.setCaptureRequestOption(
-                        CaptureRequest.CONTROL_AWB_MODE,
-                        when {
-                            pro.kelvin < 3800 -> CaptureRequest.CONTROL_AWB_MODE_INCANDESCENT
-                            pro.kelvin < 4600 -> CaptureRequest.CONTROL_AWB_MODE_FLUORESCENT
-                            pro.kelvin < 5800 -> CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT
-                            else -> CaptureRequest.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT
-                        }
+                        CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
+                        if (stabilizationEnabled) CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON else CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF
                     )
+                }
+                if (hwEis) {
+                    ext2.setCaptureRequestOption(
+                        CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
+                        if (stabilizationEnabled) CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON else CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF
+                    )
+                }
+                if (hwEdgeHq) {
+                    ext2.setCaptureRequestOption(CaptureRequest.EDGE_MODE, CaptureRequest.EDGE_MODE_HIGH_QUALITY)
+                }
+                if (hwNrHq) {
+                    ext2.setCaptureRequestOption(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY)
+                }
+            }
+
+            if (pro.manualEnabled) {
+                listOf(prevC2, capC2).forEach { ext2 ->
+                    ext2.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
+                    ext2.setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, pro.iso)
+                    ext2.setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, pro.shutterNs)
+                    if (pro.autoWhiteBalance) {
+                        ext2.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO)
+                    } else {
+                        ext2.setCaptureRequestOption(
+                            CaptureRequest.CONTROL_AWB_MODE,
+                            when {
+                                pro.kelvin < 3800 -> CaptureRequest.CONTROL_AWB_MODE_INCANDESCENT
+                                pro.kelvin < 4600 -> CaptureRequest.CONTROL_AWB_MODE_FLUORESCENT
+                                pro.kelvin < 5800 -> CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT
+                                else -> CaptureRequest.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT
+                            }
+                        )
+                    }
                 }
             }
         }

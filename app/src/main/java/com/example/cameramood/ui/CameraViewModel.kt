@@ -14,8 +14,11 @@ import com.example.CameraMoodApp
 import com.example.cameramood.data.CameraSettings
 import com.example.cameramood.engine.BeautyParams
 import com.example.cameramood.engine.BeautyRetouchEngine
+import com.example.cameramood.engine.BokehEngineStatus
 import com.example.cameramood.engine.CameraMoodEngine
 import com.example.cameramood.engine.ColorScienceEngine
+import com.example.cameramood.engine.StabilizationMonitor
+import com.example.cameramood.engine.StabilityTelemetry
 import com.example.cameramood.model.AspectRatioOption
 import com.example.cameramood.model.BokehStyle
 import com.example.cameramood.model.CameraMode
@@ -66,6 +69,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     private val storage = app.photoStorage
     private val bokehEngine = app.bokehEngine
     val engine = CameraMoodEngine(application)
+    private val stabilizationMonitor = StabilizationMonitor(application)
+    val stabilityTelemetry: StateFlow<StabilityTelemetry> = stabilizationMonitor.telemetry
 
     val settings: StateFlow<CameraSettings> = prefsStore.settingsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CameraSettings())
@@ -97,7 +102,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     private val _currentZoom = MutableStateFlow(1f)
     val currentZoom: StateFlow<Float> = _currentZoom.asStateFlow()
 
-    private val _apertureF = MutableStateFlow(1.8f)
+    private val _apertureF = MutableStateFlow(2.0f)
     val apertureF: StateFlow<Float> = _apertureF.asStateFlow()
 
     private val _bokehStyle = MutableStateFlow(BokehStyle.CREAMY)
@@ -108,6 +113,15 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _focusBackground = MutableStateFlow(false)
     val focusBackground: StateFlow<Boolean> = _focusBackground.asStateFlow()
+
+    private val _autoColorEnabled = MutableStateFlow(true)
+    val autoColorEnabled: StateFlow<Boolean> = _autoColorEnabled.asStateFlow()
+
+    private val _stabilizationEnabled = MutableStateFlow(true)
+    val stabilizationEnabled: StateFlow<Boolean> = _stabilizationEnabled.asStateFlow()
+
+    private val _bokehStatus = MutableStateFlow(BokehEngineStatus.SUBJECT_READY)
+    val bokehStatus: StateFlow<BokehEngineStatus> = _bokehStatus.asStateFlow()
 
     private val _beauty = MutableStateFlow(BeautyParams())
     val beauty: StateFlow<BeautyParams> = _beauty.asStateFlow()
@@ -146,7 +160,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         refreshGallery()
+        stabilizationMonitor.start()
         engine.liveFrameListener = { frame -> processLiveFrame(frame) }
+        syncLivePipelineFlag()
         viewModelScope.launch {
             settings.collect { s ->
                 engine.setLiveMirror(s.mirrorFrontCamera)
@@ -154,11 +170,17 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    override fun onCleared() {
+        stabilizationMonitor.stop()
+        super.onCleared()
+    }
+
     val isLiveEffectActive: Boolean
         get() = _mode.value == CameraMode.PORTRAIT ||
             _beauty.value.isActive ||
             _mood.value != MoodProfile.IPHONE_NATURAL ||
-            _studioLight.value
+            _studioLight.value ||
+            _autoColorEnabled.value
 
     private fun syncLivePipelineFlag() {
         val active = isLiveEffectActive
@@ -182,6 +204,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             val curStyle = _bokehStyle.value
             val curStudio = _studioLight.value
             val curInvert = _focusBackground.value
+            val curAuto = _autoColorEnabled.value
 
             val afterBeauty = if (curBeauty.isActive) {
                 BeautyRetouchEngine.applyBeauty(frame, curBeauty, isPreview = true)
@@ -189,23 +212,28 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             if (afterBeauty !== frame) frame.recycle()
 
             val afterBokeh = if (curMode == CameraMode.PORTRAIT || curStudio) {
-                runBlocking {
-                    bokehEngine.applyPortraitBokeh(
+                val res = runBlocking {
+                    bokehEngine.applyPortraitBokehWithStatus(
                         src = afterBeauty,
-                        apertureF = if (curMode == CameraMode.PORTRAIT) curAperture else 14f,
+                        apertureF = if (curMode == CameraMode.PORTRAIT) curAperture else 16f,
                         style = curStyle,
                         studioLight = curStudio,
                         invertFocusToBackground = curInvert,
                         isLivePreview = true
                     )
                 }
-            } else afterBeauty
+                _bokehStatus.value = res.status
+                res.bitmap
+            } else {
+                _bokehStatus.value = BokehEngineStatus.SUBJECT_READY
+                afterBeauty
+            }
             if (afterBokeh !== afterBeauty) afterBeauty.recycle()
 
-            val graded = if (curMood != MoodProfile.IPHONE_NATURAL || curStudio) {
+            val graded = if (curMood != MoodProfile.IPHONE_NATURAL || curStudio || curAuto) {
                 ColorScienceEngine.applyAdjustments(
                     afterBokeh,
-                    EditParams(mood = curMood, studioLight = curStudio),
+                    EditParams(mood = curMood, autoTune = curAuto, studioLight = curStudio),
                     isLivePreview = true
                 )
             } else afterBokeh
@@ -213,7 +241,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
 
             _livePreviewBitmap.value = graded
         } catch (_: Exception) {
-            runCatching { frame.recycle() }
+            runCatching { if (!frame.isRecycled) frame.recycle() }
         }
     }
 
@@ -281,7 +309,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setAperture(f: Float) {
-        _apertureF.value = f.coerceIn(1.2f, 14f)
+        _apertureF.value = f.coerceIn(1.2f, 16f)
     }
 
     fun setBokehStyle(style: BokehStyle) {
@@ -295,6 +323,15 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
 
     fun toggleFocusBackground() {
         _focusBackground.value = !_focusBackground.value
+    }
+
+    fun toggleAutoColor() {
+        _autoColorEnabled.value = !_autoColorEnabled.value
+        syncLivePipelineFlag()
+    }
+
+    fun toggleStabilization() {
+        _stabilizationEnabled.value = !_stabilizationEnabled.value
     }
 
     fun updateBeauty(transform: (BeautyParams) -> BeautyParams) {
@@ -335,6 +372,12 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 _countdownRemaining.value = 0
             }
             _isCapturing.value = true
+            val curStabilize = _stabilizationEnabled.value
+            val curAutoColor = _autoColorEnabled.value
+            // Real anti-shake guard: wait briefly for a natural micro-steady moment before firing shutter
+            if (curStabilize) {
+                stabilizationMonitor.waitForSteadyMoment(maxWaitMs = 520L)
+            }
             _captureFlashTrigger.value = System.currentTimeMillis()
             hapticTick()
 
@@ -400,15 +443,18 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 } else aspectCropped
 
                 val usePortraitSoftware = currentMode == CameraMode.PORTRAIT || curStudio
+                var subjectFoundOnCapture = true
                 val afterBokeh = if (usePortraitSoftware) {
-                    bokehEngine.applyPortraitBokeh(
+                    val res = bokehEngine.applyPortraitBokehWithStatus(
                         src = afterBeauty,
-                        apertureF = if (currentMode == CameraMode.PORTRAIT) curAperture else 14f,
+                        apertureF = if (currentMode == CameraMode.PORTRAIT) curAperture else 16f,
                         style = curBokehStyle,
                         studioLight = curStudio,
                         invertFocusToBackground = curInvert,
                         isLivePreview = false
                     )
+                    subjectFoundOnCapture = res.subjectDetected
+                    res.bitmap
                 } else afterBeauty
 
                 val autoEdit = EditParams(
@@ -417,8 +463,13 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                     brilliance = if (currentMode == CameraMode.HDR) 0.28f else 0.08f,
                     highlights = if (currentMode == CameraMode.HDR) 0.35f else 0.12f,
                     shadows = if (currentMode == CameraMode.HDR || currentMode == CameraMode.NIGHT) 0.32f else 0.08f,
-                    sharpness = if (currentMode == CameraMode.STREET) 0.34f else 0.20f,
-                    bokehEnabled = currentMode == CameraMode.PORTRAIT,
+                    sharpness = when {
+                        currentMode == CameraMode.STREET -> 0.36f
+                        curStabilize -> 0.28f
+                        else -> 0.20f
+                    },
+                    autoTune = curAutoColor,
+                    bokehEnabled = currentMode == CameraMode.PORTRAIT && subjectFoundOnCapture,
                     apertureF = curAperture,
                     bokehStyle = curBokehStyle,
                     studioLight = curStudio,
@@ -460,6 +511,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 _snackbar.tryEmit(
                     when {
                         useSoftwareBurst -> "تم حفظ صورة ليلية مدمجة من 3 إطارات في المعرض"
+                        usePortraitSoftware && !subjectFoundOnCapture -> "تم حفظ الصورة (لم يُكتشف عنصر بارز للعزل)"
                         usePortraitSoftware -> "تم حفظ البورتريه بعزل f/%.1f في المعرض".format(Locale.US, curAperture)
                         else -> "تم حفظ الصورة بأسلوب «${curMood.labelAr}» في المعرض"
                     }
