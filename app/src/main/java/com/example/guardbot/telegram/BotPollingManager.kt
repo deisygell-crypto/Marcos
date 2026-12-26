@@ -144,11 +144,11 @@ class BotPollingManager(
                             val waitMs = if (res.retryAfterSeconds > 0) {
                                 res.retryAfterSeconds * 1000L + 500L
                             } else {
-                                backoffMs.also { backoffMs = (backoffMs * 2).coerceAtMost(20_000L) }
+                                backoffMs.also { backoffMs = (backoffMs * 2).coerceAtMost(12_000L) }
                             }
                             _telemetry.value = _telemetry.value.copy(
                                 status = EngineStatus.ERROR,
-                                lastError = res.message
+                                lastError = "انقطع الاتصال مؤقتاً — إعادة المحاولة..."
                             )
                             delay(waitMs)
                         }
@@ -165,11 +165,23 @@ class BotPollingManager(
         }
     }
 
+    fun ensureAlive() {
+        if (!isRunning) {
+            scope.launch {
+                val p = prefsStore.getSnapshot()
+                if (p.isConfigured && !p.userStoppedExplicitly && p.botToken.isNotBlank()) {
+                    start()
+                }
+            }
+        }
+    }
+
     fun stop() {
         pollingJob?.cancel()
         pollingJob = null
         scope.launch {
             prefsStore.setRunning(false)
+            prefsStore.setUserStoppedExplicitly(true)
             repository.log(0L, "النظام", "SYSTEM", "تم إيقاف تشغيل البوت يدوياً")
         }
         _telemetry.value = _telemetry.value.copy(status = EngineStatus.STOPPED, lastError = null)

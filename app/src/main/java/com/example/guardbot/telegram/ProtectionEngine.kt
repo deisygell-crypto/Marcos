@@ -35,6 +35,7 @@ class ProtectionEngine(
     // STRICT PER-CHAT ISOLATION: each chatId gets its own Mutex so busy groups never block each other
     private val chatLocks = ConcurrentHashMap<Long, Mutex>()
     private val floodHistory = ConcurrentHashMap<String, ArrayDeque<Long>>() // "$chatId:$userId"
+    private val duplicateHistory = ConcurrentHashMap<String, Pair<String, Int>>() // "$chatId:$userId" -> (lastText, repeatCount)
     private val pendingCaptcha = ConcurrentHashMap<String, Long>() // "$chatId:$userId" -> expireMs
     private val adminCache = ConcurrentHashMap<Long, GroupAdminSnapshot>() // chatId -> snapshot
     private val forceSubCache = ConcurrentHashMap<String, Pair<Long, Boolean>>() // "$channel:$userId" -> (ts, ok)
@@ -373,7 +374,7 @@ class ProtectionEngine(
             }
         }
 
-        // 2. Check Anti-Flood
+        // 2. Check Anti-Flood (Rate Limit + Duplicate Repeated Text)
         if (group.antiFloodEnabled && !isEdited && checkFloodViolation(group, userId)) {
             api.deleteMessage(token, chatId, messageId)
             repository.incrementBlocked(chatId)
@@ -384,7 +385,21 @@ class ProtectionEngine(
                 targetName = firstName,
                 action = group.floodAction,
                 muteMinutes = group.floodMuteMinutes,
-                reason = "مخالفة التكرار والفلود"
+                reason = "مخالفة التكرار السريع والفلود"
+            )
+            return
+        }
+        if (group.antiDuplicateEnabled && !isEdited && combinedText.isNotBlank() && checkDuplicateViolation(group, userId, combinedText)) {
+            api.deleteMessage(token, chatId, messageId)
+            repository.incrementBlocked(chatId)
+            applyPunishment(
+                token = token,
+                group = group,
+                targetId = userId,
+                targetName = firstName,
+                action = group.floodAction,
+                muteMinutes = group.floodMuteMinutes,
+                reason = "تكرار نفس الرسالة عدة مرات"
             )
             return
         }
@@ -682,6 +697,24 @@ class ProtectionEngine(
         forceSubCache.keys.removeAll { it.endsWith(":$userId") }
     }
 
+    fun invalidateAllForceSubCaches() {
+        forceSubCache.clear()
+    }
+
+    private fun checkDuplicateViolation(g: GroupConfigEntity, userId: Long, text: String): Boolean {
+        val key = "${g.chatId}:$userId"
+        val normalized = text.trim().lowercase().take(200)
+        if (normalized.isEmpty()) return false
+        val prev = duplicateHistory[key]
+        val nextCount = if (prev != null && prev.first == normalized) prev.second + 1 else 1
+        duplicateHistory[key] = normalized to nextCount
+        if (nextCount >= g.duplicateMaxRepeat) {
+            duplicateHistory.remove(key)
+            return true
+        }
+        return false
+    }
+
     /**
      * Checks if user is subscribed to the GLOBAL bot activation channel configured in the app.
      * Primary Owner and Global Devs are always allowed.
@@ -698,21 +731,23 @@ class ProtectionEngine(
         if (repository.getGlobalDevsOnce().any { it.userId == userId }) return true
 
         val parsed = ChannelParser.parse(prefs.globalForceSubChannel, prefs.globalForceSubUrl)
-        if (parsed.apiChatId.isBlank()) return true // Private invite-only link without numeric ID cannot be verified via API
+        if (parsed.apiChatId.isBlank()) return true
 
         val key = "${parsed.apiChatId}:$userId"
         val now = System.currentTimeMillis()
         if (!bypassCache) {
             forceSubCache[key]?.let { (ts, ok) ->
-                if (now - ts < 20_000L) return ok
+                if (now - ts < 10_000L) return ok
             }
         }
         val res = api.getChatMemberStatus(token, parsed.apiChatId, userId)
-        val ok = if (res is ApiResult.Success) {
-            res.data in listOf("creator", "administrator", "member", "restricted")
-        } else {
-            // Do not permanently break bot if Telegram temporarily fails; fail closed only on explicit left/kicked
-            true
+        val ok = when (res) {
+            is ApiResult.Success -> res.data in listOf("creator", "administrator", "member", "restricted")
+            is ApiResult.Error -> {
+                val msg = res.message.lowercase()
+                // Treat explicit user-not-found as not subscribed; network glitches won't break active chats
+                if (msg.contains("user not found") || msg.contains("member not found")) false else true
+            }
         }
         forceSubCache[key] = now to ok
         return ok
@@ -723,18 +758,19 @@ class ProtectionEngine(
         val parsed = ChannelParser.parse(prefs.globalForceSubChannel, prefs.globalForceSubUrl)
         val rows = mutableListOf<List<InlineButton>>()
         if (parsed.buttonUrl.isNotBlank()) {
-            rows += listOf(InlineButton("اشترك في قناة البوت أولاً", url = parsed.buttonUrl))
+            rows += listOf(InlineButton("📢 اشترك في قناة البوت أولاً", url = parsed.buttonUrl))
         }
-        rows += listOf(InlineButton("تحققت من الاشتراك — تفعيل", callbackData = "pm:check_sub"))
+        rows += listOf(InlineButton("✅ تحققت من الاشتراك — عرض المعلومات", callbackData = "pm:check_sub"))
         val text = buildString {
-            appendLine("<b>مرحباً يا ${TelegramKeyboardBuilder.escapeHtml(firstName)}!</b>")
+            appendLine("🔒 <b>الاشتراك الإجباري مطلوب</b>")
             appendLine("━━━━━━━━━━━━━━━━")
-            appendLine("لتفعيل وتشغيل بوت <b>درع تلجرام</b>، يجب عليك الاشتراك في قناة التحديثات الرسمية أولاً:")
+            appendLine("مرحباً يا <b>${TelegramKeyboardBuilder.escapeHtml(firstName)}</b>،")
+            appendLine("لإظهار معلومات بوت <b>درع تلجرام</b> وتشغيله، يجب الاشتراك في القناة الرسمية أولاً:")
             if (parsed.displayLabel.isNotBlank()) {
-                appendLine("<b>${TelegramKeyboardBuilder.escapeHtml(parsed.displayLabel)}</b>")
+                appendLine("\n📡 <b>${TelegramKeyboardBuilder.escapeHtml(parsed.displayLabel)}</b>")
             }
             appendLine("")
-            append("بعد الاشتراك اضغط على زر <b>تحققت من الاشتراك — تفعيل</b> وسيعمل البوت معك فوراً.")
+            append("بعد الاشتراك اضغط زر <b>«✅ تحققت من الاشتراك»</b> وستظهر لك جميع المعلومات فوراً.")
         }
         api.sendMessage(token, chatId, text, keyboard = rows)
     }

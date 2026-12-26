@@ -14,7 +14,7 @@ class BootReceiver : BroadcastReceiver() {
             val app = context.applicationContext as? GuardBotApplication ?: return
             CoroutineScope(Dispatchers.IO).launch {
                 val prefs = app.prefsStore.getSnapshot()
-                if (prefs.isConfigured && prefs.autoStartOnBoot && prefs.botToken.isNotBlank()) {
+                if (prefs.isConfigured && prefs.autoStartOnBoot && !prefs.userStoppedExplicitly && prefs.botToken.isNotBlank()) {
                     runCatching { GuardBotService.start(context) }
                 }
             }

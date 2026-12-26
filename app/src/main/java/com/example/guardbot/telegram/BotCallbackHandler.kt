@@ -174,9 +174,15 @@ class BotCallbackHandler(
             "w" -> handleWarnAction(cbId, parts, group, token, chatId, messageId)
             "wc" -> handleWelcomeAction(cbId, parts.getOrNull(2).orEmpty(), group, userId, userName, username, token, chatId, messageId)
             "fs" -> {
-                val updated = group.copy(forceSubEnabled = !group.forceSubEnabled)
+                val op = parts.getOrNull(2).orEmpty()
+                val nextEnabled = when (op) {
+                    "on" -> true
+                    "off" -> false
+                    else -> !group.forceSubEnabled
+                }
+                val updated = group.copy(forceSubEnabled = nextEnabled)
                 repository.saveGroup(updated)
-                api.answerCallbackQuery(token, cbId, if (updated.forceSubEnabled) "تم تفعيل الاشتراك الإجباري" else "تم تعطيل الاشتراك الإجباري")
+                api.answerCallbackQuery(token, cbId, if (updated.forceSubEnabled) "🟢 تم تفعيل الاشتراك الإجباري" else "🔴 تم تعطيل الاشتراك الإجباري")
                 editOrSend(token, chatId, messageId, TelegramKeyboardBuilder.forceSubText(updated), TelegramKeyboardBuilder.forceSubKeyboard(updated))
             }
             "fl" -> handleFiltersAction(cbId, parts.getOrNull(2).orEmpty(), group, token, chatId, messageId)
@@ -202,7 +208,7 @@ class BotCallbackHandler(
         when {
             data == "pm:home" -> {
                 val prefs = prefsStore.getSnapshot()
-                val text = "<b>لوحة درع تلجرام الرئيسية</b>\nأضف البوت إلى مجموعاتك أو قنواتك وارفعني مشرفاً للبدء الفوري."
+                val text = "🛡 <b>لوحة درع تلجرام الرئيسية</b>\n━━━━━━━━━━━━━━━━━━━━\nأضف البوت إلى مجموعاتك أو قنواتك وارفعني مشرفاً للبدء الفوري."
                 val kb = TelegramKeyboardBuilder.privateStartKeyboard(botUsername, prefs.welcomeDefaultChannelUrl)
                 if (isPhotoMsg) api.editMessageCaption(token, chatId, messageId, text, keyboard = kb)
                 else api.editMessageText(token, chatId, messageId, text, keyboard = kb)
@@ -212,30 +218,30 @@ class BotCallbackHandler(
                 val totalBlocked = groups.sumOf { it.totalBlockedActions }
                 val totalMsgs = groups.sumOf { it.totalMessagesProcessed }
                 val text = buildString {
-                    appendLine("<b>حالة نظام الحماية</b>")
-                    appendLine("━━━━━━━━━━━━━━━━")
-                    appendLine("الحالة: <b>متصل ويعمل بسرعة عالية</b>")
-                    appendLine("عدد المجموعات والقنوات: <b>${groups.size}</b>")
-                    appendLine("إجمالي الرسائل المفحوصة: <b>$totalMsgs</b>")
-                    appendLine("المخالفات التي تم صدّها: <b>$totalBlocked</b>")
-                    append("العزل: <b>100% لكل مجموعة قاعدة بيانات مستقلة</b>")
+                    appendLine("⚡ <b>حالة نظام الحماية</b>")
+                    appendLine("━━━━━━━━━━━━━━━━━━━━")
+                    appendLine("🟢 الحالة: <b>متصل ويعمل بسرعة عالية</b>")
+                    appendLine("👥 عدد المجموعات والقنوات: <b>${groups.size}</b>")
+                    appendLine("📩 إجمالي الرسائل المفحوصة: <b>$totalMsgs</b>")
+                    appendLine("🚫 المخالفات التي تم صدّها: <b>$totalBlocked</b>")
+                    append("🔒 العزل: <b>100% لكل مجموعة قاعدة بيانات مستقلة</b>")
                 }
-                val kb = listOf(listOf(InlineButton("رجوع للقائمة", callbackData = "pm:home")))
+                val kb = listOf(listOf(InlineButton("🏠 رجوع للقائمة", callbackData = "pm:home")))
                 if (isPhotoMsg) api.editMessageCaption(token, chatId, messageId, text, keyboard = kb)
                 else api.editMessageText(token, chatId, messageId, text, keyboard = kb)
             }
             data == "pm:features" -> {
                 val text = """
-                    <b>أهم مميزات درع تلجرام</b>
-                    ━━━━━━━━━━━━━━━━
-                    • <b>عزل تام لكل مجموعة:</b> لا تتداخل الأوامر ولا الردود ولا الأقفال أبداً.
-                    • <b>+24 قفل حماية فوري:</b> روابط، معرفات، توجيه، صور، فيديو، ملصقات، بصمات، بوتات، كلايش.
-                    • <b>ترحيب احترافي بالصورة:</b> مع أزرار قوانين مخصصة وكابتشا ضد الحسابات الوهمية.
-                    • <b>مانع فلود وإنذارات ذكي:</b> عقوبة تلقائية (حذف/تحذير/كتم/طرد/حظر).
-                    • <b>اشتراك إجباري وردود مخصصة:</b> لكل جروب قائمة ردود وكلمات ممنوعة مستقلة.
-                    • <b>تحكم مزدوج:</b> من داخل التطبيق أو عبر أزرار تلجرام مباشرة!
+                    🛡 <b>أهم مميزات درع تلجرام</b>
+                    ━━━━━━━━━━━━━━━━━━━━
+                    • 🔒 <b>عزل تام لكل مجموعة:</b> لا تتداخل الأوامر ولا الردود ولا الأقفال أبداً.
+                    • ⚙️ <b>+24 قفل حماية فوري:</b> روابط، معرفات، توجيه، صور، فيديو، ملصقات، بصمات، بوتات، كلايش.
+                    • 👋 <b>ترحيب احترافي بالصورة:</b> مع أزرار قوانين مخصصة وكابتشا ضد الحسابات الوهمية.
+                    • ⚡ <b>مانع فلود وتكرار ذكي:</b> عقوبة تلقائية (حذف/تحذير/كتم/طرد/حظر).
+                    • 📢 <b>اشتراك إجباري وردود مخصصة:</b> لكل جروب قائمة ردود وكلمات ممنوعة مستقلة.
+                    • 🎮 <b>تحكم مزدوج:</b> من داخل التطبيق أو عبر أزرار تلجرام مباشرة!
                 """.trimIndent()
-                val kb = listOf(listOf(InlineButton("رجوع للقائمة", callbackData = "pm:home")))
+                val kb = listOf(listOf(InlineButton("🏠 رجوع للقائمة", callbackData = "pm:home")))
                 if (isPhotoMsg) api.editMessageCaption(token, chatId, messageId, text, keyboard = kb)
                 else api.editMessageText(token, chatId, messageId, text, keyboard = kb)
             }
@@ -262,11 +268,25 @@ class BotCallbackHandler(
                 api.answerCallbackQuery(token, cbId, "تم إغلاق اللوحة")
                 api.deleteMessage(token, chatId, messageId)
             }
+            "enable_active" -> {
+                val updated = g.copy(isActivated = true)
+                repository.saveGroup(updated)
+                repository.log(g.chatId, g.title, "LOCK", "تفعيل الحماية بالأزرار")
+                api.answerCallbackQuery(token, cbId, "🟢 تم تفعيل البوت والحماية في هذه المجموعة")
+                editOrSend(token, chatId, messageId, TelegramKeyboardBuilder.mainPanelText(updated), TelegramKeyboardBuilder.mainPanelKeyboard(updated))
+            }
+            "disable_active" -> {
+                val updated = g.copy(isActivated = false)
+                repository.saveGroup(updated)
+                repository.log(g.chatId, g.title, "LOCK", "تعطيل الحماية بالأزرار")
+                api.answerCallbackQuery(token, cbId, "🔴 تم تعطيل البوت والحماية مؤقتاً")
+                editOrSend(token, chatId, messageId, TelegramKeyboardBuilder.mainPanelText(updated), TelegramKeyboardBuilder.mainPanelKeyboard(updated))
+            }
             "toggle_active" -> {
                 val updated = g.copy(isActivated = !g.isActivated)
                 repository.saveGroup(updated)
                 repository.log(g.chatId, g.title, "LOCK", if (updated.isActivated) "تفعيل الحماية بالأزرار" else "تعطيل الحماية بالأزرار")
-                api.answerCallbackQuery(token, cbId, if (updated.isActivated) "تم تفعيل الحماية" else "تم تعطيل الحماية")
+                api.answerCallbackQuery(token, cbId, if (updated.isActivated) "🟢 تم تفعيل الحماية" else "🔴 تم تعطيل الحماية")
                 editOrSend(token, chatId, messageId, TelegramKeyboardBuilder.mainPanelText(updated), TelegramKeyboardBuilder.mainPanelKeyboard(updated))
             }
             "locks1" -> {
@@ -383,13 +403,24 @@ class BotCallbackHandler(
         val op = parts.getOrNull(2) ?: ""
         val arg = parts.getOrNull(3) ?: ""
         val updated = when (op) {
+            "flood_on" -> g.copy(antiFloodEnabled = true)
+            "flood_off" -> g.copy(antiFloodEnabled = false)
+            "dup_on" -> g.copy(antiDuplicateEnabled = true)
+            "dup_off" -> g.copy(antiDuplicateEnabled = false)
             "toggle" -> g.copy(antiFloodEnabled = !g.antiFloodEnabled)
             "max" -> g.copy(floodMaxMessages = arg.toIntOrNull() ?: g.floodMaxMessages)
             "act" -> g.copy(floodAction = arg.ifBlank { g.floodAction })
             else -> g
         }
+        val toast = when (op) {
+            "flood_on" -> "🟢 تم تفعيل مانع الفلود"
+            "flood_off" -> "🔴 تم تعطيل مانع الفلود"
+            "dup_on" -> "🟢 تم تفعيل منع تكرار الرسائل"
+            "dup_off" -> "🔴 تم تعطيل منع تكرار الرسائل"
+            else -> "تم تحديث إعدادات منع التكرار والفلود"
+        }
         repository.saveGroup(updated)
-        api.answerCallbackQuery(token, cbId, "تم تحديث إعدادات الفلود")
+        api.answerCallbackQuery(token, cbId, toast)
         editOrSend(token, chatId, messageId, TelegramKeyboardBuilder.floodText(updated), TelegramKeyboardBuilder.floodKeyboard(updated))
     }
 
@@ -430,14 +461,21 @@ class BotCallbackHandler(
             return
         }
         val updated = when (op) {
+            "welcome_on" -> g.copy(welcomeEnabled = true)
+            "welcome_off" -> g.copy(welcomeEnabled = false)
             "toggle_welcome" -> g.copy(welcomeEnabled = !g.welcomeEnabled)
             "toggle_photo" -> g.copy(welcomeWithPhoto = !g.welcomeWithPhoto)
             "toggle_farewell" -> g.copy(farewellEnabled = !g.farewellEnabled)
             "toggle_captcha" -> g.copy(captchaEnabled = !g.captchaEnabled)
             else -> g
         }
+        val toast = when (op) {
+            "welcome_on" -> "🟢 تم تفعيل الترحيب"
+            "welcome_off" -> "🔴 تم تعطيل الترحيب"
+            else -> "تم تحديث إعدادات الترحيب"
+        }
         repository.saveGroup(updated)
-        api.answerCallbackQuery(token, cbId, "تم تحديث إعدادات الترحيب")
+        api.answerCallbackQuery(token, cbId, toast)
         editOrSend(token, chatId, messageId, TelegramKeyboardBuilder.welcomeText(updated), TelegramKeyboardBuilder.welcomeKeyboard(updated))
     }
 

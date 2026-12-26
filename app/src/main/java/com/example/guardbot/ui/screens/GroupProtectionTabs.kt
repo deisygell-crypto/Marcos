@@ -17,6 +17,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AlternateEmail
 import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContactPhone
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Numbers
 import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.Poll
+import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.StickyNote2
@@ -40,6 +43,7 @@ import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -57,9 +61,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.guardbot.data.GroupConfigEntity
+import com.example.guardbot.ui.components.StatusPill
 import com.example.ui.theme.GuardAmberBright
+import com.example.ui.theme.GuardCrimsonBright
 import com.example.ui.theme.ShieldEmeraldBright
 
 @Composable
@@ -184,7 +191,10 @@ fun GroupFloodWarnForceTab(
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                border = BorderStroke(
+                    1.dp,
+                    if (group.antiFloodEnabled) ShieldEmeraldBright.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant
+                ),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -193,12 +203,25 @@ fun GroupFloodWarnForceTab(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
-                            Text("مكافحة التكرار والفلود", style = MaterialTheme.typography.titleMedium)
-                            Text("رصد وإيقاف الإرسال السريع المزعج", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("مكافحة الإرسال السريع (الفلود)", style = MaterialTheme.typography.titleMedium)
+                            Text("رصد وإيقاف الرسائل المتتالية السريعة تلقائياً", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Switch(checked = group.antiFloodEnabled, onCheckedChange = { onUpdateGroup(group.copy(antiFloodEnabled = it)) })
+                        StatusPill(
+                            label = if (group.antiFloodEnabled) "مفعل" else "معطل",
+                            color = if (group.antiFloodEnabled) ShieldEmeraldBright else GuardAmberBright
+                        )
                     }
+
+                    EnableDisableButtonRow(
+                        enabled = group.antiFloodEnabled,
+                        enableLabel = "تفعيل الفلود",
+                        disableLabel = "تعطيل الفلود",
+                        enableTag = "flood_enable_btn",
+                        disableTag = "flood_disable_btn",
+                        onEnable = { onUpdateGroup(group.copy(antiFloodEnabled = true)) },
+                        onDisable = { onUpdateGroup(group.copy(antiFloodEnabled = false)) }
+                    )
 
                     Text("الحد الأقصى للرسائل: ${group.floodMaxMessages} رسائل خلال ${group.floodWindowSeconds} ثوانٍ", style = MaterialTheme.typography.bodySmall)
                     Slider(
@@ -208,13 +231,79 @@ fun GroupFloodWarnForceTab(
                         steps = 9
                     )
 
-                    Text("العقوبة عند التكرار:", style = MaterialTheme.typography.labelLarge)
+                    Text("العقوبة عند التكرار أو الفلود:", style = MaterialTheme.typography.labelLarge)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         actions.filter { it.first != "kick" }.forEach { (key, label) ->
                             FilterChip(
                                 selected = group.floodAction == key,
                                 onClick = { onUpdateGroup(group.copy(floodAction = key)) },
                                 label = { Text(label) }
+                            )
+                        }
+                    }
+
+                    Text("مدة الكتم (عند اختيار عقوبة الكتم):", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(5, 15, 60).forEach { mins ->
+                            FilterChip(
+                                selected = group.floodMuteMinutes == mins,
+                                onClick = { onUpdateGroup(group.copy(floodMuteMinutes = mins)) },
+                                label = { Text("${mins} دقيقة") }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Anti-Duplicate Repeated Text Card
+        item {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(
+                    1.dp,
+                    if (group.antiDuplicateEnabled) ShieldEmeraldBright.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Filled.Repeat, contentDescription = null, tint = if (group.antiDuplicateEnabled) ShieldEmeraldBright else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Column {
+                                Text("منع تكرار نفس الرسالة", style = MaterialTheme.typography.titleMedium)
+                                Text("حذف ومعاقبة من يرسل نفس النص عدة مرات متتالية", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        StatusPill(
+                            label = if (group.antiDuplicateEnabled) "مفعل" else "معطل",
+                            color = if (group.antiDuplicateEnabled) ShieldEmeraldBright else GuardAmberBright
+                        )
+                    }
+
+                    EnableDisableButtonRow(
+                        enabled = group.antiDuplicateEnabled,
+                        enableLabel = "تفعيل منع التكرار",
+                        disableLabel = "تعطيل منع التكرار",
+                        enableTag = "duplicate_enable_btn",
+                        disableTag = "duplicate_disable_btn",
+                        onEnable = { onUpdateGroup(group.copy(antiDuplicateEnabled = true)) },
+                        onDisable = { onUpdateGroup(group.copy(antiDuplicateEnabled = false)) }
+                    )
+
+                    Text("عدد التكرارات المسموح قبل تطبيق العقوبة: ${group.duplicateMaxRepeat} مرات", style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(2, 3, 4, 5).forEach { count ->
+                            FilterChip(
+                                selected = group.duplicateMaxRepeat == count,
+                                onClick = { onUpdateGroup(group.copy(duplicateMaxRepeat = count)) },
+                                label = { Text("$count مرات") }
                             )
                         }
                     }
@@ -278,8 +367,20 @@ fun GroupFloodWarnForceTab(
                             Text("الاشتراك الإجباري في قناة", style = MaterialTheme.typography.titleMedium)
                             Text("منع الكتابة حتى يشترك العضو في قناتك", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Switch(checked = group.forceSubEnabled, onCheckedChange = { onUpdateGroup(group.copy(forceSubEnabled = it)) })
+                        StatusPill(
+                            label = if (group.forceSubEnabled) "مفعل" else "معطل",
+                            color = if (group.forceSubEnabled) ShieldEmeraldBright else GuardAmberBright
+                        )
                     }
+                    EnableDisableButtonRow(
+                        enabled = group.forceSubEnabled,
+                        enableLabel = "تفعيل الاشتراك",
+                        disableLabel = "تعطيل الاشتراك",
+                        enableTag = "group_fs_enable_btn",
+                        disableTag = "group_fs_disable_btn",
+                        onEnable = { onUpdateGroup(group.copy(forceSubEnabled = true)) },
+                        onDisable = { onUpdateGroup(group.copy(forceSubEnabled = false)) }
+                    )
                     OutlinedTextField(
                         value = forceChannel,
                         onValueChange = { forceChannel = it },
@@ -289,13 +390,62 @@ fun GroupFloodWarnForceTab(
                     )
                     Button(
                         onClick = { onUpdateGroup(group.copy(forceSubChannel = forceChannel.trim())) },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Text("حفظ قناة الاشتراك الإجباري")
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun EnableDisableButtonRow(
+    enabled: Boolean,
+    enableLabel: String,
+    disableLabel: String,
+    enableTag: String,
+    disableTag: String,
+    onEnable: () -> Unit,
+    onDisable: () -> Unit
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        Button(
+            onClick = onEnable,
+            modifier = Modifier
+                .weight(1f)
+                .height(48.dp)
+                .testTag(enableTag),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (enabled) ShieldEmeraldBright else MaterialTheme.colorScheme.surfaceVariant,
+                contentColor = if (enabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+            )
+        ) {
+            Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(enableLabel, maxLines = 1)
+        }
+        OutlinedButton(
+            onClick = onDisable,
+            modifier = Modifier
+                .weight(1f)
+                .height(48.dp)
+                .testTag(disableTag),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(
+                1.dp,
+                if (!enabled) GuardCrimsonBright else MaterialTheme.colorScheme.outlineVariant
+            ),
+            colors = ButtonDefaults.outlinedButtonColors(
+                contentColor = if (!enabled) GuardCrimsonBright else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        ) {
+            Icon(Icons.Filled.Block, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(disableLabel, maxLines = 1)
         }
     }
 }

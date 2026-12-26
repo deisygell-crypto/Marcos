@@ -50,6 +50,8 @@ data class GroupConfigEntity(
     val floodWindowSeconds: Int = 5,
     val floodAction: String = "mute", // delete | warn | mute | kick | ban
     val floodMuteMinutes: Int = 10,
+    val antiDuplicateEnabled: Boolean = true,
+    val duplicateMaxRepeat: Int = 3,
 
     // Warnings
     val maxWarnings: Int = 3,

@@ -1,5 +1,9 @@
 package com.example.guardbot.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +23,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Logout
@@ -37,16 +44,24 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.guardbot.data.BotPreferences
 import com.example.guardbot.data.GlobalDevEntity
+import com.example.guardbot.ui.components.StatusPill
+import com.example.ui.theme.GuardAmberBright
 import com.example.ui.theme.GuardCrimsonBright
 import com.example.ui.theme.MonoIdFamily
 import com.example.ui.theme.ShieldEmeraldBright
@@ -66,6 +81,23 @@ fun SettingsScreen(
     onRemoveGlobalDev: (Long) -> Unit,
     onResetBot: () -> Unit
 ) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val powerManager = remember(context) { context.getSystemService(PowerManager::class.java) }
+    var isIgnoringBattery by remember {
+        mutableStateOf(powerManager?.isIgnoringBatteryOptimizations(context.packageName) ?: true)
+    }
+
+    DisposableEffect(lifecycleOwner, powerManager) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isIgnoringBattery = powerManager?.isIgnoringBatteryOptimizations(context.packageName) ?: true
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     var channelUrl by remember(prefs.welcomeDefaultChannelUrl) { mutableStateOf(prefs.welcomeDefaultChannelUrl) }
     var fsEnabled by remember(prefs.globalForceSubEnabled) { mutableStateOf(prefs.globalForceSubEnabled) }
     var fsChannel by remember(prefs.globalForceSubChannel) { mutableStateOf(prefs.globalForceSubChannel) }
@@ -115,13 +147,54 @@ fun SettingsScreen(
                             )
                         }
                         Spacer(Modifier.width(8.dp))
-                        Switch(
-                            checked = fsEnabled,
-                            onCheckedChange = {
-                                fsEnabled = it
-                                onSaveGlobalForceSub(it, fsChannel, fsInviteUrl)
-                            }
+                        StatusPill(
+                            label = if (fsEnabled) "مفعل" else "معطل",
+                            color = if (fsEnabled) ShieldEmeraldBright else GuardAmberBright
                         )
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            onClick = {
+                                fsEnabled = true
+                                onSaveGlobalForceSub(true, fsChannel, fsInviteUrl)
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("settings_fs_enable_btn"),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (fsEnabled) ShieldEmeraldBright else MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = if (fsEnabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                            )
+                        ) {
+                            Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("تفعيل", maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                fsEnabled = false
+                                onSaveGlobalForceSub(false, fsChannel, fsInviteUrl)
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("settings_fs_disable_btn"),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (!fsEnabled) GuardCrimsonBright else MaterialTheme.colorScheme.outlineVariant
+                            ),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = if (!fsEnabled) GuardCrimsonBright else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        ) {
+                            Icon(Icons.Filled.Block, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("تعطيل", maxLines = 1)
+                        }
                     }
 
                     OutlinedTextField(
@@ -140,6 +213,12 @@ fun SettingsScreen(
                         placeholder = { Text("https://t.me/+abcdef...") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Text(
+                        text = "ملاحظة: حساب المالك الأساسي والمطورين العامين مستثنون تلقائياً من بوابة الاشتراك حتى لا يتوقف تحكمك بالبوت، بينما يُجبر باقي المستخدمين على الاشتراك أولاً قبل عرض أي معلومات.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
                     if (forceSubTestResult != null) {
@@ -165,13 +244,80 @@ fun SettingsScreen(
                         Button(
                             onClick = { onSaveGlobalForceSub(fsEnabled, fsChannel, fsInviteUrl) },
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).height(48.dp)
                         ) { Text("حفظ القناة") }
                         OutlinedButton(
                             onClick = { onTestGlobalForceSub(fsChannel, fsInviteUrl) },
                             enabled = !isTestingForceSub && fsChannel.isNotBlank(),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.height(48.dp)
                         ) { Text(if (isTestingForceSub) "جاري الفحص..." else "فحص البوت") }
+                    }
+                }
+            }
+        }
+
+        // Always-On Hosting & Battery Optimization Card
+        item {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(
+                    1.5.dp,
+                    if (isIgnoringBattery) ShieldEmeraldBright.copy(alpha = 0.55f) else GuardAmberBright.copy(alpha = 0.55f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(
+                                imageVector = Icons.Filled.BatteryChargingFull,
+                                contentDescription = null,
+                                tint = if (isIgnoringBattery) ShieldEmeraldBright else GuardAmberBright,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("الاستضافة الدائمة والبطارية", style = MaterialTheme.typography.titleMedium)
+                        }
+                        StatusPill(
+                            label = if (isIgnoringBattery) "مستثنى" else "مقيد",
+                            color = if (isIgnoringBattery) ShieldEmeraldBright else GuardAmberBright
+                        )
+                    }
+                    Text(
+                        text = if (isIgnoringBattery) {
+                            "التطبيق مستثنى من تحسين البطارية وسيعمل البوت بالخلفية دائماً حتى عند إطفاء الشاشة أو الخروج من التطبيق، ولن يتوقف إلا عند الضغط على زر إيقاف."
+                        } else {
+                            "اضغط بالأسفل لاستثناء التطبيق من تحسين البطارية ومنع الهاتف من إغلاق الاستضافة الخلفية."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = {
+                            val direct = Intent(
+                                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                Uri.parse("package:${context.packageName}")
+                            )
+                            val opened = runCatching { context.startActivity(direct) }.isSuccess
+                            if (!opened) {
+                                runCatching {
+                                    context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                }
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("settings_battery_exempt_button")
+                    ) {
+                        Text(if (isIgnoringBattery) "إعدادات البطارية والاستضافة" else "استثناء من تحسين البطارية")
                     }
                 }
             }

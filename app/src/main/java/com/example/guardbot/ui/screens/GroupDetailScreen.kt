@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Sync
@@ -29,7 +31,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -133,22 +134,60 @@ fun GroupDetailScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        StatusPill(
-                            label = if (group.isActivated) "الحماية مفعلة" else "الحماية معطلة",
-                            color = if (group.isActivated) ShieldEmeraldBright else GuardAmberBright
-                        )
-                        Text(
-                            text = "${group.memberCount} عضو",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = group.isActivated,
-                        onCheckedChange = { onUpdateGroup(group.copy(isActivated = it)) },
-                        modifier = Modifier.testTag("group_active_switch")
+                    StatusPill(
+                        label = if (group.isActivated) "الحماية مفعّلة" else "الحماية معطّلة",
+                        color = if (group.isActivated) ShieldEmeraldBright else GuardAmberBright
                     )
+                    Text(
+                        text = "${group.memberCount} عضو",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = { onUpdateGroup(group.copy(isActivated = true)) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("group_enable_button"),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (group.isActivated) ShieldEmeraldBright else MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = if (group.isActivated) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                        )
+                    ) {
+                        Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("تفعيل الحماية", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = { onUpdateGroup(group.copy(isActivated = false)) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("group_disable_button"),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (!group.isActivated) GuardCrimsonBright else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = if (!group.isActivated) GuardCrimsonBright else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    ) {
+                        Icon(Icons.Filled.Block, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("تعطيل الحماية", maxLines = 1)
+                    }
                 }
 
                 Spacer(Modifier.height(8.dp))

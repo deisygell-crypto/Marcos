@@ -281,7 +281,8 @@ private fun GuardBotAppShell(viewModel: GuardViewModel) {
                             onAddGroup = viewModel::addGroupManually,
                             onBroadcast = viewModel::sendBroadcastToAllGroups,
                             onOpenGroup = { viewModel.selectGroup(it) },
-                            onOpenGroupsTab = { currentTab = GuardTab.GROUPS }
+                            onOpenGroupsTab = { currentTab = GuardTab.GROUPS },
+                            onOpenSettings = { currentTab = GuardTab.SETTINGS }
                         )
 
                         GuardTab.GROUPS -> GroupsScreen(

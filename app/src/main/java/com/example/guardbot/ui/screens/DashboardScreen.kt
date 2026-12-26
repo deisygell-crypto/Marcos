@@ -2,6 +2,8 @@ package com.example.guardbot.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.filled.AddCircleOutline
+import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Groups
@@ -39,13 +42,18 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -87,9 +95,26 @@ fun DashboardScreen(
     onAddGroup: (String) -> Unit,
     onBroadcast: (String) -> Unit,
     onOpenGroup: (Long) -> Unit,
-    onOpenGroupsTab: () -> Unit
+    onOpenGroupsTab: () -> Unit,
+    onOpenSettings: () -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val powerManager = remember(context) { context.getSystemService(PowerManager::class.java) }
+    var isIgnoringBattery by remember {
+        mutableStateOf(powerManager?.isIgnoringBatteryOptimizations(context.packageName) ?: true)
+    }
+
+    DisposableEffect(lifecycleOwner, powerManager) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isIgnoringBattery = powerManager?.isIgnoringBatteryOptimizations(context.packageName) ?: true
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     var showAddDialog by remember { mutableStateOf(false) }
     var showBroadcastDialog by remember { mutableStateOf(false) }
 
@@ -260,9 +285,10 @@ fun DashboardScreen(
             }
         }
 
-        // Strict Security Policy Status Strip
+        // Strict Security Policy Status Strip (Clickable to open Settings)
         item {
             Surface(
+                onClick = onOpenSettings,
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(
@@ -273,7 +299,9 @@ fun DashboardScreen(
                         MaterialTheme.colorScheme.outlineVariant
                     }
                 ),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("dashboard_forcesub_card")
             ) {
                 Row(
                     modifier = Modifier
@@ -284,12 +312,12 @@ fun DashboardScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "نظام الأمان المعزول",
+                            text = "نظام الأمان المعزول والاشتراك الإجباري",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "الأوامر للمدير والمشرفين فقط • كل مجموعة مستقلة تماماً",
+                            text = "اضغط لإدارة قناة التفعيل الإجبارية • كل مجموعة مستقلة 100%",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -298,7 +326,7 @@ fun DashboardScreen(
                         label = if (prefs.globalForceSubEnabled && prefs.globalForceSubChannel.isNotBlank()) {
                             "اشتراك إجباري مفعل"
                         } else {
-                            "بدون اشتراك إجباري"
+                            "ضبط القناة"
                         },
                         color = if (prefs.globalForceSubEnabled && prefs.globalForceSubChannel.isNotBlank()) {
                             ShieldEmeraldBright
@@ -307,6 +335,77 @@ fun DashboardScreen(
                         },
                         showDot = true
                     )
+                }
+            }
+        }
+
+        // 24/7 Hosting & Battery Optimization Card
+        item {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(
+                    1.dp,
+                    if (isIgnoringBattery) ShieldEmeraldBright.copy(alpha = 0.4f) else GuardAmberBright.copy(alpha = 0.55f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(
+                                imageVector = Icons.Filled.BatteryChargingFull,
+                                contentDescription = null,
+                                tint = if (isIgnoringBattery) ShieldEmeraldBright else GuardAmberBright,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Column {
+                                Text("استضافة خلفية دائمة 24/7", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = if (isIgnoringBattery) {
+                                        "مستثنى من البطارية — يستمر البوت بالعمل حتى عند إطفاء الشاشة"
+                                    } else {
+                                        "اسمح بالتشغيل الدائم لمنع النظام من إيقاف البوت عند إطفاء الشاشة"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        StatusPill(
+                            label = if (isIgnoringBattery) "مستمر" else "مطلوب إذن",
+                            color = if (isIgnoringBattery) ShieldEmeraldBright else GuardAmberBright,
+                            showDot = true
+                        )
+                    }
+                    if (!isIgnoringBattery) {
+                        OutlinedButton(
+                            onClick = {
+                                val direct = Intent(
+                                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                    Uri.parse("package:${context.packageName}")
+                                )
+                                val opened = runCatching { context.startActivity(direct) }.isSuccess
+                                if (!opened) {
+                                    runCatching {
+                                        context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("dashboard_battery_exempt_button"),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("تفعيل الاستثناء من تحسين البطارية")
+                        }
+                    }
                 }
             }
         }

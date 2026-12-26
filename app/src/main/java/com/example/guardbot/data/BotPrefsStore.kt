@@ -26,7 +26,8 @@ data class BotPreferences(
     val welcomeDefaultChannelUrl: String = "",
     val globalForceSubEnabled: Boolean = false,
     val globalForceSubChannel: String = "",
-    val globalForceSubUrl: String = ""
+    val globalForceSubUrl: String = "",
+    val userStoppedExplicitly: Boolean = false
 )
 
 class BotPrefsStore(private val context: Context) {
@@ -45,6 +46,7 @@ class BotPrefsStore(private val context: Context) {
         val GLOBAL_FS_ENABLED = booleanPreferencesKey("global_force_sub_enabled")
         val GLOBAL_FS_CHANNEL = stringPreferencesKey("global_force_sub_channel")
         val GLOBAL_FS_URL = stringPreferencesKey("global_force_sub_url")
+        val USER_STOPPED = booleanPreferencesKey("user_stopped_explicitly")
     }
 
     val prefsFlow: Flow<BotPreferences> = context.guardDataStore.data.map { p ->
@@ -62,7 +64,8 @@ class BotPrefsStore(private val context: Context) {
             welcomeDefaultChannelUrl = p[Keys.CHANNEL_URL].orEmpty(),
             globalForceSubEnabled = p[Keys.GLOBAL_FS_ENABLED] ?: false,
             globalForceSubChannel = p[Keys.GLOBAL_FS_CHANNEL].orEmpty(),
-            globalForceSubUrl = p[Keys.GLOBAL_FS_URL].orEmpty()
+            globalForceSubUrl = p[Keys.GLOBAL_FS_URL].orEmpty(),
+            userStoppedExplicitly = p[Keys.USER_STOPPED] ?: false
         )
     }
 
@@ -82,11 +85,16 @@ class BotPrefsStore(private val context: Context) {
             p[Keys.BOT_USERNAME] = botUsername
             p[Keys.BOT_FIRST_NAME] = botFirstName
             p[Keys.IS_CONFIGURED] = true
+            p[Keys.USER_STOPPED] = false
         }
     }
 
     suspend fun setRunning(running: Boolean) {
         context.guardDataStore.edit { it[Keys.IS_RUNNING] = running }
+    }
+
+    suspend fun setUserStoppedExplicitly(stopped: Boolean) {
+        context.guardDataStore.edit { it[Keys.USER_STOPPED] = stopped }
     }
 
     suspend fun setOffset(offset: Long) {
@@ -121,6 +129,7 @@ class BotPrefsStore(private val context: Context) {
             p[Keys.BOT_FIRST_NAME] = ""
             p[Keys.IS_CONFIGURED] = false
             p[Keys.IS_RUNNING] = false
+            p[Keys.USER_STOPPED] = true
             p[Keys.LAST_OFFSET] = 0L
         }
     }

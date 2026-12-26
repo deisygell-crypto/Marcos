@@ -369,6 +369,7 @@ class GuardViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
             prefsStore.saveGlobalForceSub(enabled, cleanCh, inviteUrl.trim())
+            engine.invalidateAllForceSubCaches()
             _snackbarMessage.value = if (enabled) {
                 "تم تفعيل الاشتراك الإجباري لتشغيل البوت"
             } else {

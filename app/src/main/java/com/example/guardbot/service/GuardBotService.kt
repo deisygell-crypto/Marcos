@@ -1,5 +1,6 @@
 package com.example.guardbot.service
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,8 +8,16 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.GuardBotApplication
@@ -17,56 +26,170 @@ import com.example.R
 import com.example.guardbot.telegram.EngineStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 class GuardBotService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var telemetryJob: Job? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    @Volatile
+    private var stoppedByUser = false
 
     override fun onCreate() {
         super.onCreate()
         createChannel()
+        acquireLocks()
+        registerNetworkWatcher()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val app = application as GuardBotApplication
+
         if (intent?.action == ACTION_STOP) {
+            stoppedByUser = true
+            serviceScope.launch(Dispatchers.IO) {
+                app.prefsStore.setUserStoppedExplicitly(true)
+            }
             app.pollingManager.stop()
+            releaseLocks()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
 
-        startForeground(NOTIFICATION_ID, buildNotification(getString(R.string.notif_title_running), "جاري تجهيز الاتصال بتلجرام..."))
+        stoppedByUser = false
+        serviceScope.launch(Dispatchers.IO) {
+            app.prefsStore.setUserStoppedExplicitly(false)
+        }
+
+        val initialNotif = buildNotification(
+            getString(R.string.notif_title_running),
+            "محرك الاستضافة يعمل 24/7 في الخلفية..."
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(NOTIFICATION_ID, initialNotif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(NOTIFICATION_ID, initialNotif)
+        }
+
+        acquireLocks()
         app.pollingManager.start()
 
-        serviceScope.launch {
-            app.pollingManager.telemetry.collect { t ->
-                val title = when (t.status) {
-                    EngineStatus.RUNNING -> "درع تلجرام يعمل — @${t.botUsername}"
-                    EngineStatus.CONNECTING -> "جاري الاتصال بخوادم تلجرام..."
-                    EngineStatus.ERROR -> "مشكلة في الاتصال بالبوت"
-                    EngineStatus.STOPPED -> getString(R.string.notif_title_paused)
+        if (telemetryJob?.isActive != true) {
+            telemetryJob = serviceScope.launch {
+                app.pollingManager.telemetry.collect { t ->
+                    if (stoppedByUser) return@collect
+                    val title = when (t.status) {
+                        EngineStatus.RUNNING -> "🛡 درع تلجرام نشط — @${t.botUsername}"
+                        EngineStatus.CONNECTING -> "⏳ جاري الاتصال بخوادم تلجرام..."
+                        EngineStatus.ERROR -> "🔄 إعادة الاتصال التلقائي جارية..."
+                        EngineStatus.STOPPED -> getString(R.string.notif_title_paused)
+                    }
+                    val body = when (t.status) {
+                        EngineStatus.RUNNING -> "التحديثات: ${t.updatesReceived} | السرعة: ${t.lastPingMs}ms | يعمل حتى بعد إطفاء الشاشة"
+                        EngineStatus.ERROR -> t.lastError ?: "انقطع الاتصال — يتم الاستئناف تلقائياً"
+                        else -> "استضافة بوت حماية المجموعات والقنوات"
+                    }
+                    val nm = getSystemService(NotificationManager::class.java)
+                    nm?.notify(NOTIFICATION_ID, buildNotification(title, body))
                 }
-                val body = when (t.status) {
-                    EngineStatus.RUNNING -> "التحديثات المعالجة: ${t.updatesReceived} | السرعة: ${t.lastPingMs}ms"
-                    EngineStatus.ERROR -> t.lastError ?: "إعادة المحاولة تلقائياً..."
-                    else -> "حماية المجموعات والقنوات في الخلفية"
-                }
-                val nm = getSystemService(NotificationManager::class.java)
-                nm?.notify(NOTIFICATION_ID, buildNotification(title, body))
             }
         }
         return START_STICKY
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        val app = application as GuardBotApplication
+        if (!stoppedByUser) {
+            serviceScope.launch(Dispatchers.IO) {
+                val p = app.prefsStore.getSnapshot()
+                if (p.isConfigured && !p.userStoppedExplicitly) {
+                    scheduleRestart(applicationContext, 1500L)
+                }
+            }
+        }
+    }
+
     override fun onDestroy() {
+        val app = application as GuardBotApplication
+        unregisterNetworkWatcher()
+        if (!stoppedByUser) {
+            // Unexpected OS kill: schedule rapid restart unless user explicitly stopped
+            val p = runCatching { app.pollingManager.isRunning }.getOrDefault(false)
+            if (p) scheduleRestart(applicationContext, 2000L)
+        }
+        releaseLocks()
+        telemetryJob?.cancel()
         serviceScope.cancel()
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun acquireLocks() {
+        runCatching {
+            if (wakeLock?.isHeld != true) {
+                val pm = getSystemService(PowerManager::class.java)
+                wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "GuardShieldBot::HostWakeLock")?.apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+            }
+        }
+        runCatching {
+            if (wifiLock?.isHeld != true) {
+                val wm = applicationContext.getSystemService(WifiManager::class.java)
+                val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                } else {
+                    @Suppress("DEPRECATION")
+                    WifiManager.WIFI_MODE_FULL_HIGH_PERF
+                }
+                wifiLock = wm?.createWifiLock(mode, "GuardShieldBot::HostWifiLock")?.apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+            }
+        }
+    }
+
+    private fun releaseLocks() {
+        runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
+        runCatching { if (wifiLock?.isHeld == true) wifiLock?.release() }
+    }
+
+    private fun registerNetworkWatcher() {
+        if (networkCallback != null) return
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        val request = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                if (!stoppedByUser) {
+                    val app = application as GuardBotApplication
+                    app.pollingManager.ensureAlive()
+                }
+            }
+        }
+        runCatching {
+            cm.registerNetworkCallback(request, cb)
+            networkCallback = cb
+        }
+    }
+
+    private fun unregisterNetworkWatcher() {
+        val cb = networkCallback ?: return
+        val cm = getSystemService(ConnectivityManager::class.java)
+        runCatching { cm?.unregisterNetworkCallback(cb) }
+        networkCallback = null
+    }
 
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -77,6 +200,7 @@ class GuardBotService : Service() {
             ).apply {
                 description = getString(R.string.notif_channel_desc)
                 setShowBadge(false)
+                setSound(null, null)
             }
             getSystemService(NotificationManager::class.java)?.createNotificationChannel(ch)
         }
@@ -102,15 +226,18 @@ class GuardBotService : Service() {
             .setContentTitle(title)
             .setContentText(content)
             .setOngoing(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(openIntent)
-            .addAction(0, getString(R.string.notif_action_stop), stopIntent)
+            .addAction(0, "⏹ إيقاف البوت", stopIntent)
             .build()
     }
 
     companion object {
-        private const val CHANNEL_ID = "guard_bot_engine_channel"
-        private const val NOTIFICATION_ID = 4102
-        private const val ACTION_STOP = "com.example.guardbot.STOP"
+        private const val CHANNEL_ID = "guard_bot_host_channel"
+        private const val NOTIFICATION_ID = 4202
+        private const val ACTION_STOP = "com.example.guardbot.HOST_STOP"
 
         fun start(context: Context) {
             val intent = Intent(context, GuardBotService::class.java)
@@ -120,6 +247,33 @@ class GuardBotService : Service() {
         fun stop(context: Context) {
             val intent = Intent(context, GuardBotService::class.java).setAction(ACTION_STOP)
             runCatching { context.startService(intent) }
+        }
+
+        private fun scheduleRestart(context: Context, delayMs: Long) {
+            runCatching {
+                val restartIntent = Intent(context, GuardBotService::class.java)
+                val pi = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    PendingIntent.getForegroundService(
+                        context,
+                        909,
+                        restartIntent,
+                        PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                } else {
+                    PendingIntent.getService(
+                        context,
+                        909,
+                        restartIntent,
+                        PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                }
+                val am = context.getSystemService(AlarmManager::class.java)
+                am?.setAndAllowWhileIdle(
+                    AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    SystemClock.elapsedRealtime() + delayMs,
+                    pi
+                )
+            }
         }
     }
 }
