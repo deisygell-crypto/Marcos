@@ -39,6 +39,7 @@ class ProtectionEngine(
     private val pendingCaptcha = ConcurrentHashMap<String, Long>() // "$chatId:$userId" -> expireMs
     private val adminCache = ConcurrentHashMap<Long, GroupAdminSnapshot>() // chatId -> snapshot
     private val forceSubCache = ConcurrentHashMap<String, Pair<Long, Boolean>>() // "$channel:$userId" -> (ts, ok)
+    private val recentJoinWelcomes = ConcurrentHashMap<String, Long>() // "$chatId:$userId" -> timestampMs
 
     private val linkRegex = Regex(
         """(?i)(https?://\S+|www\.\S+|t\.me/\S+|telegram\.me/\S+|\b[a-z0-9-]+\.(com|net|org|io|me|info|biz|ru|xyz|top|vip|site|online|app|ly|sa|eg)\b)"""
@@ -96,6 +97,11 @@ class ProtectionEngine(
             return
         }
 
+        update.optJSONObject("chat_member")?.let { cm ->
+            handleChatMemberJoin(cm, token, botId)
+            return
+        }
+
         update.optJSONObject("channel_post")?.let { post ->
             handleChannelPost(post, token)
             return
@@ -109,6 +115,61 @@ class ProtectionEngine(
 
         val msg = update.optJSONObject("message") ?: return
         handleMessage(msg, isEdited = false, token = token, ownerId = ownerId, botId = botId, botUsername = botUsername)
+    }
+
+    private fun shouldHandleJoinNow(chatId: Long, userId: Long): Boolean {
+        val key = "$chatId:$userId"
+        val now = System.currentTimeMillis()
+        // Clean stale entries opportunistically
+        if (recentJoinWelcomes.size > 500) {
+            recentJoinWelcomes.entries.removeIf { now - it.value > 60_000L }
+        }
+        val prev = recentJoinWelcomes.put(key, now)
+        return prev == null || now - prev > 20_000L
+    }
+
+    private suspend fun handleChatMemberJoin(cm: JSONObject, token: String, botId: Long) {
+        val chat = cm.optJSONObject("chat") ?: return
+        val chatId = chat.optLong("id")
+        val type = chat.optString("type", "supergroup")
+        if (type == "private" || type == "channel") return
+
+        val oldObj = cm.optJSONObject("old_chat_member") ?: return
+        val newObj = cm.optJSONObject("new_chat_member") ?: return
+        val oldStatus = oldObj.optString("status", "")
+        val newStatus = newObj.optString("status", "")
+        val oldIsMember = oldStatus == "member" || oldStatus == "administrator" || oldStatus == "creator" ||
+            (oldStatus == "restricted" && oldObj.optBoolean("is_member", false))
+        val newIsMember = newStatus == "member" ||
+            (newStatus == "restricted" && newObj.optBoolean("is_member", false))
+
+        if (oldIsMember || !newIsMember) return
+
+        val user = newObj.optJSONObject("user") ?: return
+        val memberId = user.optLong("id")
+        val memberIsBot = user.optBoolean("is_bot", false)
+        if (memberId == botId || memberIsBot) return
+
+        if (!shouldHandleJoinNow(chatId, memberId)) return
+
+        val title = chat.optString("title", "مجموعة $chatId")
+        val chatUsername = chat.optString("username", "")
+        val memberName = user.optString("first_name", "عضو")
+        val memberUser = user.optString("username", "")
+        val group = repository.getOrCreateGroup(chatId, title, chatUsername, type)
+
+        repository.incrementJoins(chatId)
+        repository.log(chatId, title, "JOIN", "انضم العضو $memberName", memberId, memberName)
+
+        if (!group.isActivated) {
+            repository.log(chatId, title, "SYSTEM", "تم تخطي الترحيب لأن الحماية معطّلة في المجموعة")
+            return
+        }
+        if (group.captchaEnabled) {
+            startCaptcha(token, group, memberId, memberName)
+        } else if (group.welcomeEnabled) {
+            sendGroupWelcome(token, group, memberId, memberName, memberUser)
+        }
     }
 
     private suspend fun handleMyChatMember(
@@ -280,13 +341,19 @@ class ProtectionEngine(
                     }
                 }
 
+                if (!shouldHandleJoinNow(chatId, memberId)) {
+                    continue
+                }
+
                 repository.incrementJoins(chatId)
                 repository.log(chatId, title, "JOIN", "انضم العضو $memberName", memberId, memberName)
 
-                // Captcha Verification
-                if (group.isActivated && group.captchaEnabled && !memberIsBot) {
+                // Captcha Verification or Welcome
+                if (!group.isActivated) {
+                    repository.log(chatId, title, "SYSTEM", "تم تخطي الترحيب لأن الحماية معطّلة في المجموعة")
+                } else if (group.captchaEnabled && !memberIsBot) {
                     startCaptcha(token, group, memberId, memberName)
-                } else if (group.isActivated && group.welcomeEnabled) {
+                } else if (group.welcomeEnabled) {
                     sendGroupWelcome(token, group, memberId, memberName, memberUser)
                 }
             }
@@ -562,10 +629,33 @@ class ProtectionEngine(
                     repository.log(group.chatId, group.title, "WELCOME", "إرسال ترحيب بالصورة للعضو $userName", userId, userName)
                     return
                 }
+                // Fallback to plain text caption if Telegram rejected HTML entities
+                if (res is ApiResult.Error && res.message.contains("parse entities", ignoreCase = true)) {
+                    val plain = text.replace(Regex("<[^>]+>"), "")
+                    val retry = api.sendPhotoWithCache(token, group.chatId, file, plain, parseMode = "", keyboard = rows)
+                    if (retry is ApiResult.Success) {
+                        repository.log(group.chatId, group.title, "WELCOME", "إرسال ترحيب بالصورة للعضو $userName", userId, userName)
+                        return
+                    }
+                }
+                if (res is ApiResult.Error) {
+                    repository.log(group.chatId, group.title, "ERROR", "فشل إرسال صورة الترحيب: ${res.message}", userId, userName)
+                }
             }
         }
-        api.sendMessage(token, group.chatId, text, keyboard = rows)
-        repository.log(group.chatId, group.title, "WELCOME", "إرسال ترحيب نصي للعضو $userName", userId, userName)
+        val msgRes = api.sendMessage(token, group.chatId, text, keyboard = rows)
+        if (msgRes is ApiResult.Success) {
+            repository.log(group.chatId, group.title, "WELCOME", "إرسال ترحيب نصي للعضو $userName", userId, userName)
+        } else if (msgRes is ApiResult.Error) {
+            // Final fallback: plain text without HTML parse_mode
+            val plain = text.replace(Regex("<[^>]+>"), "")
+            val retry = api.sendMessage(token, group.chatId, plain, parseMode = "", keyboard = rows)
+            if (retry is ApiResult.Success) {
+                repository.log(group.chatId, group.title, "WELCOME", "إرسال ترحيب نصي للعضو $userName", userId, userName)
+            } else {
+                repository.log(group.chatId, group.title, "ERROR", "فشل إرسال الترحيب: ${msgRes.message}", userId, userName)
+            }
+        }
     }
 
     suspend fun sendBotPhotoMessage(
@@ -849,7 +939,9 @@ class ProtectionEngine(
         username: String
     ): String {
         val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-        return template
+        // Escape stray <, >, & inside user-entered template text so Telegram HTML never crashes
+        val safeTemplate = TelegramKeyboardBuilder.escapeHtml(template)
+        return safeTemplate
             .replace("{mention}", userMention(userId, userName))
             .replace("{name}", TelegramKeyboardBuilder.escapeHtml(userName))
             .replace("{username}", if (username.isNotBlank()) "@$username" else "بدون معرف")
