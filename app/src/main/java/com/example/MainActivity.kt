@@ -3,138 +3,162 @@ package com.example
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.RecordVoiceOver
+import androidx.compose.material.icons.outlined.SmartToy
+import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.cameramood.ui.CameraViewModel
-import com.example.cameramood.ui.screens.CameraScreen
-import com.example.cameramood.ui.screens.DarkroomEditorScreen
-import com.example.cameramood.ui.screens.GallerySheet
-import com.example.cameramood.ui.screens.SettingsSheet
-import com.example.ui.theme.CameraMoodTheme
-import com.example.ui.theme.MoodCharcoal
-import com.example.ui.theme.MoodGold
-import com.example.ui.theme.MoodObsidian
+import com.example.moodvoice.model.ArabicVoiceCatalog
+import com.example.moodvoice.ui.MoodVoiceViewModel
+import com.example.moodvoice.ui.screens.BotControlScreen
+import com.example.moodvoice.ui.screens.CustomPacksScreen
+import com.example.moodvoice.ui.screens.LogsAndGuideScreen
+import com.example.moodvoice.ui.screens.StudioTestScreen
+import com.example.moodvoice.ui.screens.VoicesCatalogScreen
+import com.example.ui.theme.MoodVoiceTheme
+import com.example.ui.theme.VoiceCyan
+import com.example.ui.theme.VoiceRose
+import com.example.ui.theme.VoiceRoseSoft
+import com.example.ui.theme.VoiceStudioBg
+import com.example.ui.theme.VoiceSurface
+import com.example.ui.theme.VoiceTextSecondary
+
+enum class VoiceTab(
+    val route: String,
+    val labelAr: String,
+    val titleAr: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector
+) {
+    BOT("bot", "البوت", "مغير الاصوات • بوت تليجرام", Icons.Filled.SmartToy, Icons.Outlined.SmartToy),
+    VOICES("voices", "الأصوات", "حزمة أصوات البنات العربية", Icons.Filled.RecordVoiceOver, Icons.Outlined.RecordVoiceOver),
+    PACKS("packs", "الحزم", "حزم الأصوات المخصّصة", Icons.Filled.LibraryMusic, Icons.Outlined.LibraryMusic),
+    STUDIO("studio", "التجربة", "استوديو تحويل النص لصوت", Icons.Filled.GraphicEq, Icons.Outlined.GraphicEq),
+    LOGS("logs", "السجل", "السجل المباشر والدليل", Icons.Filled.Terminal, Icons.Outlined.Terminal)
+}
 
 class MainActivity : ComponentActivity() {
-    private val viewModel: CameraViewModel by viewModels()
+    private val viewModel: MoodVoiceViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                CameraMoodTheme {
-                    CameraMoodRoot(viewModel = viewModel)
+                MoodVoiceTheme {
+                    MoodVoiceRoot(viewModel = viewModel)
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CameraMoodRoot(viewModel: CameraViewModel) {
+private fun MoodVoiceRoot(viewModel: MoodVoiceViewModel) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
-
-    var hasCameraPermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-        )
-    }
-
-    val permLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        hasCameraPermission = granted
-    }
-
-    val pickerLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            viewModel.importFromPhotoPicker(uri)
-        }
-    }
+    var currentTab by rememberSaveable { mutableStateOf(VoiceTab.BOT) }
 
     val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val mode by viewModel.mode.collectAsStateWithLifecycle()
-    val mood by viewModel.mood.collectAsStateWithLifecycle()
-    val flashMode by viewModel.flashMode.collectAsStateWithLifecycle()
-    val aspectRatio by viewModel.aspectRatio.collectAsStateWithLifecycle()
-    val timerSeconds by viewModel.timerSeconds.collectAsStateWithLifecycle()
-    val countdownRemaining by viewModel.countdownRemaining.collectAsStateWithLifecycle()
-    val isFront by viewModel.isFrontCamera.collectAsStateWithLifecycle()
-    val selectedFocal by viewModel.selectedFocal.collectAsStateWithLifecycle()
-    val currentZoom by viewModel.currentZoom.collectAsStateWithLifecycle()
-    val apertureF by viewModel.apertureF.collectAsStateWithLifecycle()
-    val bokehStyle by viewModel.bokehStyle.collectAsStateWithLifecycle()
-    val studioLight by viewModel.studioLight.collectAsStateWithLifecycle()
-    val focusBackground by viewModel.focusBackground.collectAsStateWithLifecycle()
-    val autoColorEnabled by viewModel.autoColorEnabled.collectAsStateWithLifecycle()
-    val stabilizationEnabled by viewModel.stabilizationEnabled.collectAsStateWithLifecycle()
-    val bokehStatus by viewModel.bokehStatus.collectAsStateWithLifecycle()
-    val stabilityTelemetry by viewModel.stabilityTelemetry.collectAsStateWithLifecycle()
-    val beauty by viewModel.beauty.collectAsStateWithLifecycle()
-    val livePreviewBitmap by viewModel.livePreviewBitmap.collectAsStateWithLifecycle()
-    val pro by viewModel.pro.collectAsStateWithLifecycle()
-    val capabilities by viewModel.capabilities.collectAsStateWithLifecycle()
-    val isCapturing by viewModel.isCapturing.collectAsStateWithLifecycle()
-    val captureFlashTrigger by viewModel.captureFlashTrigger.collectAsStateWithLifecycle()
-    val recentPhotos by viewModel.recentPhotos.collectAsStateWithLifecycle()
-    val editorState by viewModel.editor.collectAsStateWithLifecycle()
-    val showGallery by viewModel.showGallery.collectAsStateWithLifecycle()
-    val showSettings by viewModel.showSettings.collectAsStateWithLifecycle()
+    val runtime by viewModel.runtime.collectAsStateWithLifecycle()
+    val tokenInput by viewModel.tokenInput.collectAsStateWithLifecycle()
+    val elevenKeyInput by viewModel.elevenKeyInput.collectAsStateWithLifecycle()
+    val isFetchingEleven by viewModel.isFetchingEleven.collectAsStateWithLifecycle()
+    val isSyncingNutq by viewModel.isSyncingNutq.collectAsStateWithLifecycle()
+    val isImportingPack by viewModel.isImportingPack.collectAsStateWithLifecycle()
+    val isVerifying by viewModel.isVerifying.collectAsStateWithLifecycle()
+    val selectedDialect by viewModel.selectedDialectFilter.collectAsStateWithLifecycle()
+    val voiceSearchQuery by viewModel.voiceSearchQuery.collectAsStateWithLifecycle()
+    val previewingVoiceId by viewModel.previewingVoiceId.collectAsStateWithLifecycle()
+    val playingClipId by viewModel.playingClipId.collectAsStateWithLifecycle()
+    val loadingVoiceId by viewModel.loadingVoiceId.collectAsStateWithLifecycle()
+    val lastPreviewEngine by viewModel.lastPreviewEngine.collectAsStateWithLifecycle()
+    val nutqQuota by viewModel.nutqQuota.collectAsStateWithLifecycle()
+    val speedPercent by viewModel.speedPercent.collectAsStateWithLifecycle()
+    val pitchHz by viewModel.pitchHz.collectAsStateWithLifecycle()
+    val studioText by viewModel.studioText.collectAsStateWithLifecycle()
+    val isGeneratingStudio by viewModel.isGeneratingStudio.collectAsStateWithLifecycle()
+    val lastStudioFile by viewModel.lastStudioFile.collectAsStateWithLifecycle()
+    val lastStudioEngine by viewModel.lastStudioEngine.collectAsStateWithLifecycle()
+    val isPlayingStudio by viewModel.isPlayingStudio.collectAsStateWithLifecycle()
+
+    val customServerVoices = remember(settings.customServer) { settings.customServer.parsedVoices() }
+
+    fun hasNotifPermission(): Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    } else true
+
+    var notifGranted by remember { mutableStateOf(hasNotifPermission()) }
+    val notifLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        notifGranted = granted
+    }
+
+    BackHandler(enabled = currentTab != VoiceTab.BOT) {
+        currentTab = VoiceTab.BOT
+    }
 
     LaunchedEffect(Unit) {
         viewModel.snackbar.collect { msg ->
@@ -142,179 +166,213 @@ private fun CameraMoodRoot(viewModel: CameraViewModel) {
         }
     }
 
-    Scaffold(
-        contentWindowInsets = WindowInsets.safeDrawing,
-        containerColor = MoodObsidian,
-        snackbarHost = { SnackbarHost(snackbarHostState) }
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            when {
-                editorState.baseBitmap != null || editorState.isProcessing && editorState.sourcePhoto != null -> {
-                    DarkroomEditorScreen(
-                        state = editorState,
-                        onBack = viewModel::closeEditor,
-                        onUpdateParams = viewModel::updateEditParams,
-                        onShowBeforeChange = viewModel::setEditorShowBefore,
-                        onSave = viewModel::saveEditedCopy,
-                        onShare = {
-                            viewModel.shareEditedPhoto { intent ->
-                                runCatching { context.startActivity(Intent.createChooser(intent, "مشاركة الصورة")) }
-                            }
-                        }
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useRail = maxWidth >= 600.dp
+
+        Scaffold(
+            contentWindowInsets = WindowInsets.safeDrawing,
+            containerColor = VoiceStudioBg,
+            snackbarHost = {
+                SnackbarHost(snackbarHostState) { data ->
+                    Snackbar(
+                        snackbarData = data,
+                        containerColor = Color(0xFF1F2740),
+                        contentColor = Color.White,
+                        actionColor = VoiceCyan
                     )
                 }
-
-                !hasCameraPermission -> {
-                    PermissionOnboarding(
-                        onGrant = { permLauncher.launch(Manifest.permission.CAMERA) },
-                        onOpenPicker = {
-                            pickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            topBar = {
+                CenterAlignedTopAppBar(
+                    title = {
+                        Text(
+                            text = currentTab.titleAr,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = Color.White
+                        )
+                    },
+                    colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                        containerColor = VoiceStudioBg
+                    )
+                )
+            },
+            bottomBar = {
+                if (!useRail) {
+                    NavigationBar(
+                        containerColor = VoiceSurface,
+                        modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)
+                    ) {
+                        VoiceTab.entries.forEach { tab ->
+                            val selected = tab == currentTab
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { currentTab = tab },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = tab.labelAr
+                                    )
+                                },
+                                label = { Text(tab.labelAr) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = VoiceRose,
+                                    selectedTextColor = VoiceRose,
+                                    indicatorColor = VoiceRoseSoft,
+                                    unselectedIconColor = VoiceTextSecondary,
+                                    unselectedTextColor = VoiceTextSecondary
+                                ),
+                                modifier = Modifier.testTag("nav_${tab.route}")
+                            )
                         }
-                    )
-                }
-
-                else -> {
-                    CameraScreen(
-                        engine = viewModel.engine,
-                        settings = settings,
-                        mode = mode,
-                        mood = mood,
-                        flashMode = flashMode,
-                        aspectRatio = aspectRatio,
-                        timerSeconds = timerSeconds,
-                        countdownRemaining = countdownRemaining,
-                        isFront = isFront,
-                        selectedFocal = selectedFocal,
-                        currentZoom = currentZoom,
-                        apertureF = apertureF,
-                        bokehStyle = bokehStyle,
-                        studioLight = studioLight,
-                        focusBackground = focusBackground,
-                        autoColorEnabled = autoColorEnabled,
-                        stabilizationEnabled = stabilizationEnabled,
-                        bokehStatus = bokehStatus,
-                        stabilityTelemetry = stabilityTelemetry,
-                        beauty = beauty,
-                        livePreviewBitmap = livePreviewBitmap,
-                        pro = pro,
-                        capabilities = capabilities,
-                        isCapturing = isCapturing,
-                        captureFlashTrigger = captureFlashTrigger,
-                        latestPhoto = recentPhotos.firstOrNull(),
-                        onSetMode = viewModel::setMode,
-                        onSetMood = viewModel::setMood,
-                        onCycleFlash = viewModel::cycleFlash,
-                        onCycleAspect = viewModel::cycleAspectRatio,
-                        onCycleTimer = viewModel::cycleTimer,
-                        onFlipCamera = viewModel::toggleCameraFacing,
-                        onSelectFocal = viewModel::selectFocal,
-                        onZoomChanged = viewModel::updateZoomFromCamera,
-                        onSetAperture = viewModel::setAperture,
-                        onSetBokehStyle = viewModel::setBokehStyle,
-                        onToggleStudioLight = viewModel::toggleStudioLight,
-                        onToggleFocusBackground = viewModel::toggleFocusBackground,
-                        onToggleAutoColor = viewModel::toggleAutoColor,
-                        onToggleStabilization = viewModel::toggleStabilization,
-                        onUpdateBeauty = viewModel::updateBeauty,
-                        onUpdatePro = viewModel::updatePro,
-                        onCapabilitiesUpdated = viewModel::updateCapabilities,
-                        onCapture = viewModel::capturePhoto,
-                        onOpenGallery = { viewModel.setShowGallery(true) },
-                        onOpenSettings = { viewModel.setShowSettings(true) },
-                        formatShutter = viewModel::formatShutter
-                    )
+                    }
                 }
             }
-        }
-    }
-
-    if (showGallery) {
-        GallerySheet(
-            photos = recentPhotos,
-            onDismiss = { viewModel.setShowGallery(false) },
-            onOpenPhoto = viewModel::openInEditor,
-            onDeletePhoto = viewModel::deletePhoto,
-            onImportFromPicker = {
-                pickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            }
-        )
-    }
-
-    if (showSettings) {
-        SettingsSheet(
-            settings = settings,
-            capabilities = capabilities,
-            onDismiss = { viewModel.setShowSettings(false) },
-            onSetGridMode = viewModel::setGridMode,
-            onSetShowLevel = viewModel::setShowLevel,
-            onSetMirrorFront = viewModel::setMirrorFront,
-            onSetExifFrameDefault = viewModel::setExifFrameDefault,
-            onSetWatermarkTitle = viewModel::setWatermarkTitle,
-            onSetPreferHwExt = viewModel::setPreferHwExt
-        )
-    }
-}
-
-@Composable
-private fun PermissionOnboarding(
-    onGrant: () -> Unit,
-    onOpenPicker: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MoodObsidian)
-            .padding(24.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Surface(
-            color = MoodCharcoal,
-            shape = RoundedCornerShape(24.dp),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
-        ) {
-            Column(
-                modifier = Modifier.padding(28.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.ic_camera_mood_fg_1798286043949),
-                    contentDescription = "شعار كاميرة مود",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(96.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                )
-                Text(
-                    text = stringResource(R.string.camera_permission_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = Color.White
-                )
-                Text(
-                    text = stringResource(R.string.camera_permission_desc),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.72f),
-                    textAlign = TextAlign.Center
-                )
-                Spacer(Modifier.height(4.dp))
-                Button(
-                    onClick = onGrant,
-                    colors = ButtonDefaults.buttonColors(containerColor = MoodGold),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.testTag("grant_camera_permission_button")
-                ) {
-                    Text(stringResource(R.string.camera_permission_button), fontWeight = FontWeight.Bold)
+                if (useRail) {
+                    NavigationRail(containerColor = VoiceSurface) {
+                        VoiceTab.entries.forEach { tab ->
+                            val selected = tab == currentTab
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = { currentTab = tab },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = tab.labelAr
+                                    )
+                                },
+                                label = { Text(tab.labelAr) },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = VoiceRose,
+                                    selectedTextColor = VoiceRose,
+                                    indicatorColor = VoiceRoseSoft,
+                                    unselectedIconColor = VoiceTextSecondary,
+                                    unselectedTextColor = VoiceTextSecondary
+                                )
+                            )
+                        }
+                    }
                 }
-                Button(
-                    onClick = onOpenPicker,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E2433), contentColor = Color.White),
-                    shape = RoundedCornerShape(14.dp)
+
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.TopCenter
                 ) {
-                    Text("أو افتح صورة للتعديل في غرفة التحميض")
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .widthIn(max = 680.dp)
+                    ) {
+                        when (currentTab) {
+                            VoiceTab.BOT -> BotControlScreen(
+                                settings = settings,
+                                runtime = runtime,
+                                tokenInput = tokenInput,
+                                isVerifying = isVerifying,
+                                notifPermissionGranted = notifGranted,
+                                onTokenChange = viewModel::onTokenChange,
+                                onVerifyToken = viewModel::verifyToken,
+                                onStartBot = {
+                                    if (!notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    }
+                                    viewModel.startBot()
+                                },
+                                onStopBot = viewModel::stopBot,
+                                onRequestNotifPermission = {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    }
+                                },
+                                onOpenVoices = { currentTab = VoiceTab.VOICES },
+                                onOpenPacks = { currentTab = VoiceTab.PACKS }
+                            )
+
+                            VoiceTab.VOICES -> VoicesCatalogScreen(
+                                elevenVoices = settings.elevenVoices,
+                                customServerVoices = customServerVoices,
+                                syncedNutqVoices = settings.syncedNutqVoices,
+                                isSyncingNutq = isSyncingNutq,
+                                elevenKeyInput = elevenKeyInput,
+                                isFetchingEleven = isFetchingEleven,
+                                elevenConnected = settings.elevenLabsApiKey.isNotBlank() && settings.elevenVoices.isNotEmpty(),
+                                selectedDialect = selectedDialect,
+                                searchQuery = voiceSearchQuery,
+                                defaultVoiceId = settings.defaultVoiceId,
+                                previewingVoiceId = previewingVoiceId,
+                                loadingVoiceId = loadingVoiceId,
+                                lastPreviewEngine = lastPreviewEngine,
+                                nutqQuotaText = nutqQuota?.let { "الحصة المجانية المتبقية الآن: ${it.remaining} من ${it.limit} مقطع كل ساعتين" }.orEmpty(),
+                                onSyncNutqVoices = viewModel::syncNutqVoices,
+                                onElevenKeyChange = viewModel::onElevenKeyChange,
+                                onConnectEleven = viewModel::connectElevenLabs,
+                                onDisconnectEleven = viewModel::disconnectElevenLabs,
+                                onSelectDialect = viewModel::setDialectFilter,
+                                onSearchChange = viewModel::onVoiceSearchChange,
+                                onSelectDefault = viewModel::selectDefaultVoice,
+                                onPreviewVoice = viewModel::previewVoice
+                            )
+
+                            VoiceTab.PACKS -> CustomPacksScreen(
+                                packs = settings.customPacks,
+                                customServer = settings.customServer,
+                                isImporting = isImportingPack,
+                                playingClipId = playingClipId,
+                                onCreatePack = viewModel::createCustomPack,
+                                onDeletePack = viewModel::deleteCustomPack,
+                                onImportClips = viewModel::importAudioClipsToPack,
+                                onRenameClip = viewModel::renameClip,
+                                onDeleteClip = viewModel::deleteClip,
+                                onTogglePlayClip = viewModel::togglePlayCustomClip,
+                                onShareClip = { clip ->
+                                    viewModel.shareCustomClip(clip)?.let { shareIntent ->
+                                        context.startActivity(Intent.createChooser(shareIntent, "مشاركة المقطع الصوتي"))
+                                    }
+                                },
+                                onSaveCustomServer = viewModel::saveCustomServer
+                            )
+
+                            VoiceTab.STUDIO -> StudioTestScreen(
+                                activeVoice = ArabicVoiceCatalog.findVoice(
+                                    id = settings.defaultVoiceId,
+                                    elevenVoices = settings.elevenVoices,
+                                    customServerVoices = customServerVoices,
+                                    syncedNutqVoices = settings.syncedNutqVoices
+                                ),
+                                elevenVoices = settings.elevenVoices,
+                                customServerVoices = customServerVoices,
+                                syncedNutqVoices = settings.syncedNutqVoices,
+                                studioText = studioText,
+                                isGenerating = isGeneratingStudio,
+                                hasGeneratedFile = lastStudioFile != null,
+                                lastEngineLabel = lastStudioEngine,
+                                isPlaying = isPlayingStudio,
+                                speedPercent = speedPercent,
+                                pitchHz = pitchHz,
+                                onSpeedChange = viewModel::onSpeedChange,
+                                onPitchChange = viewModel::onPitchChange,
+                                onTextChange = viewModel::onStudioTextChange,
+                                onSelectVoice = viewModel::selectDefaultVoice,
+                                onGenerateClick = viewModel::generateStudioVoice,
+                                onTogglePlay = viewModel::togglePlayLastStudio,
+                                onShareAudio = {
+                                    viewModel.shareLastStudioAudio()?.let { shareIntent ->
+                                        context.startActivity(Intent.createChooser(shareIntent, "مشاركة البصمة الصوتية"))
+                                    }
+                                }
+                            )
+
+                            VoiceTab.LOGS -> LogsAndGuideScreen(
+                                logs = runtime.logs,
+                                onClearLogs = viewModel::clearLogs
+                            )
+                        }
+                    }
                 }
             }
         }

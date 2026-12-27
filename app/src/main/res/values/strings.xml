@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">كاميرة مود</string>
-    <string name="camera_permission_title">إذن الكاميرا مطلوب</string>
-    <string name="camera_permission_desc">امنح كاميرة مود صلاحية الكاميرا لبدء التصوير الاحترافي والعزل والـ HDR مباشرة على جهازك.</string>
-    <string name="camera_permission_button">السماح بالكاميرا</string>
+    <string name="app_name">مغير الاصوات</string>
+    <string name="notif_channel_bot">حالة بوت مغير الأصوات</string>
+    <string name="notif_channel_bot_desc">إشعار دائم يوضّح أن بوت تليجرام لتحويل النصوص إلى بصمات صوتية يعمل في الخلفية.</string>
 </resources>

@@ -14,7 +14,7 @@ android {
   compileSdk { version = release(37) { minorApiLevel = 0 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.cameramood.zrkqvp"
+    applicationId = "com.aistudio.moodvoice.vnkptq"
     minSdk = 24
     targetSdk = 37
     versionCode = 1
@@ -129,14 +129,15 @@ dependencies {
   implementation(platform(libs.firebase.bom))
   // implementation(libs.accompanist.permissions)
   implementation(libs.androidx.activity.compose)
-  implementation(libs.androidx.camera.camera2)
-  implementation(libs.androidx.camera.core)
-  implementation(libs.androidx.camera.extensions)
-  implementation(libs.androidx.camera.lifecycle)
-  implementation(libs.androidx.camera.view)
-  implementation(libs.androidx.exifinterface)
-  implementation(libs.mlkit.segmentation.selfie)
-  implementation(libs.mlkit.subject.segmentation)
+  // implementation(libs.androidx.camera.camera2)
+  // implementation(libs.androidx.camera.core)
+  // implementation(libs.androidx.camera.extensions)
+  // implementation(libs.androidx.camera.lifecycle)
+  // implementation(libs.androidx.camera.view)
+  // implementation(libs.androidx.exifinterface)
+  // implementation(libs.mlkit.segmentation.selfie)
+  // implementation(libs.mlkit.subject.segmentation)
+  // implementation(libs.osmdroid.android)
   implementation(libs.androidx.compose.material.icons.core)
   implementation(libs.androidx.compose.material.icons.extended)
   implementation(libs.androidx.compose.material3)
@@ -151,7 +152,7 @@ dependencies {
   // implementation(libs.androidx.navigation.compose)
   // implementation(libs.androidx.room.ktx)
   // implementation(libs.androidx.room.runtime)
-  implementation(libs.coil.compose)
+  // implementation(libs.coil.compose)
   // implementation(libs.mwiede.jsch)
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
@@ -166,7 +167,7 @@ dependencies {
   implementation(libs.kotlinx.coroutines.core)
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
-  // implementation(libs.okhttp)
+  implementation(libs.okhttp)
   // implementation(libs.bouncycastle.prov)
   // implementation(libs.bouncycastle.pkix)
   // implementation(libs.play.services.location)

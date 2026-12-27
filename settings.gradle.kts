@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "CameraMood"
+rootProject.name = "MoodVoice"
 
 include(":app")

@@ -2,24 +2,25 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Camera Mood Flagship Optical Palette (iPhone Pro Titanium + Vivo Zeiss Blue + Leica/Hasselblad Gold)
-val MoodObsidian = Color(0xFF000000)
-val MoodCharcoal = Color(0xFF0B0D12)
-val MoodSurface = Color(0xFF13161E)
-val MoodSurfaceElevated = Color(0xFF1C202B)
-val MoodBorder = Color(0xFF2B3140)
-val MoodBorderSubtle = Color(0xFF1E2330)
+val VoiceStudioBg = Color(0xFF0A0D18)
+val VoiceSurface = Color(0xFF141929)
+val VoiceSurfaceElevated = Color(0xFF1C2338)
+val VoiceBorder = Color(0xFF283250)
 
-val MoodTextPrimary = Color(0xFFF5F7FA)
-val MoodTextSecondary = Color(0xFF9AA3B5)
+val VoiceRose = Color(0xFFFF4D8D)
+val VoiceRoseSoft = Color(0x28FF4D8D)
 
-val MoodGold = Color(0xFFF5C451)         // iPhone Pro Shutter / Active Mode Gold
-val MoodGoldBright = Color(0xFFFFD875)
-val MoodGoldContainer = Color(0xFF332709)
+val VoiceCyan = Color(0xFF38BDF8)
+val VoiceCyanSoft = Color(0x2838BDF8)
 
-val MoodZeissBlue = Color(0xFF1D8CFF)    // Vivo Zeiss Optics Accent
-val MoodZeissContainer = Color(0xFF0A2442)
+val VoiceEmerald = Color(0xFF22C55E)
+val VoiceEmeraldSoft = Color(0x2822C55E)
 
-val MoodEmerald = Color(0xFF22C55E)      // Level Locked / Saved OK
-val MoodCrimson = Color(0xFFEF4444)      // Recording / Warning / Delete
-val MoodTitanium = Color(0xFFCBD5E1)
+val VoiceGold = Color(0xFFF5B942)
+val VoiceGoldSoft = Color(0x28F5B942)
+
+val VoiceViolet = Color(0xFFA78BFA)
+val VoiceDanger = Color(0xFFFB7185)
+
+val VoiceTextPrimary = Color(0xFFF8FAFC)
+val VoiceTextSecondary = Color(0xFF94A3B8)

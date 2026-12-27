@@ -8,34 +8,31 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
-val CairoFamily = FontFamily(
-    Font(R.font.cairo, FontWeight.Normal),
+val VoiceDisplayFamily = FontFamily(
     Font(R.font.cairo, FontWeight.SemiBold),
     Font(R.font.cairo, FontWeight.Bold)
 )
 
-val ArabicBodyFamily = FontFamily(
+val VoiceBodyFamily = FontFamily(
     Font(R.font.ibm_plex_sans_arabic, FontWeight.Normal),
     Font(R.font.ibm_plex_sans_arabic, FontWeight.Medium),
-    Font(R.font.ibm_plex_sans_arabic, FontWeight.Bold)
+    Font(R.font.ibm_plex_sans_arabic, FontWeight.SemiBold)
 )
 
-val MonoOpticsFamily = FontFamily(
+val VoiceMonoFamily = FontFamily(
     Font(R.font.jetbrains_mono, FontWeight.Normal),
     Font(R.font.jetbrains_mono, FontWeight.Medium),
     Font(R.font.jetbrains_mono, FontWeight.Bold)
 )
 
-val CameraMoodTypography = Typography(
-    headlineMedium = TextStyle(fontFamily = CairoFamily, fontWeight = FontWeight.Bold, fontSize = 24.sp, lineHeight = 32.sp),
-    headlineSmall = TextStyle(fontFamily = CairoFamily, fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 28.sp),
-    titleLarge = TextStyle(fontFamily = CairoFamily, fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 25.sp),
-    titleMedium = TextStyle(fontFamily = ArabicBodyFamily, fontWeight = FontWeight.Bold, fontSize = 15.sp, lineHeight = 22.sp),
-    titleSmall = TextStyle(fontFamily = ArabicBodyFamily, fontWeight = FontWeight.Medium, fontSize = 13.5.sp, lineHeight = 19.sp),
-    bodyLarge = TextStyle(fontFamily = ArabicBodyFamily, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 22.sp),
-    bodyMedium = TextStyle(fontFamily = ArabicBodyFamily, fontWeight = FontWeight.Normal, fontSize = 13.5.sp, lineHeight = 20.sp),
-    bodySmall = TextStyle(fontFamily = ArabicBodyFamily, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 17.sp),
-    labelLarge = TextStyle(fontFamily = ArabicBodyFamily, fontWeight = FontWeight.Bold, fontSize = 13.sp, lineHeight = 18.sp),
-    labelMedium = TextStyle(fontFamily = ArabicBodyFamily, fontWeight = FontWeight.Medium, fontSize = 11.5.sp, lineHeight = 16.sp),
-    labelSmall = TextStyle(fontFamily = ArabicBodyFamily, fontWeight = FontWeight.Medium, fontSize = 10.5.sp, lineHeight = 14.sp)
+val VoiceTypography = Typography(
+    headlineSmall = TextStyle(fontFamily = VoiceDisplayFamily, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 29.sp),
+    titleLarge = TextStyle(fontFamily = VoiceDisplayFamily, fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 24.sp),
+    titleMedium = TextStyle(fontFamily = VoiceDisplayFamily, fontWeight = FontWeight.SemiBold, fontSize = 15.5.sp, lineHeight = 22.sp),
+    titleSmall = TextStyle(fontFamily = VoiceBodyFamily, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, lineHeight = 19.sp),
+    bodyMedium = TextStyle(fontFamily = VoiceBodyFamily, fontWeight = FontWeight.Normal, fontSize = 13.5.sp, lineHeight = 20.sp),
+    bodySmall = TextStyle(fontFamily = VoiceBodyFamily, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 17.sp),
+    labelLarge = TextStyle(fontFamily = VoiceBodyFamily, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 18.sp),
+    labelMedium = TextStyle(fontFamily = VoiceBodyFamily, fontWeight = FontWeight.Medium, fontSize = 11.5.sp, lineHeight = 15.sp),
+    labelSmall = TextStyle(fontFamily = VoiceBodyFamily, fontWeight = FontWeight.Medium, fontSize = 10.5.sp, lineHeight = 14.sp)
 )

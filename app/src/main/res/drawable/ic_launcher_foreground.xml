@@ -3,6 +3,6 @@
     <item
         android:width="72dp"
         android:height="72dp"
-        android:drawable="@drawable/ic_camera_mood_fg_1798286043949"
+        android:drawable="@drawable/ic_mood_voice_clean"
         android:gravity="center" />
 </layer-list>
