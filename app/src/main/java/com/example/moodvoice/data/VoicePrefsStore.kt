@@ -13,6 +13,7 @@ import com.example.moodvoice.model.CustomServerConfig
 import com.example.moodvoice.model.CustomVoicePack
 import com.example.moodvoice.model.VoiceEngineSource
 import com.example.moodvoice.model.VoicePersona
+import com.example.moodvoice.model.VoiceSample
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -28,6 +29,7 @@ data class StoredVoiceSettings(
     val elevenVoices: List<VoicePersona> = emptyList(),
     val syncedNutqVoices: List<VoicePersona> = emptyList(),
     val customPacks: List<CustomVoicePack> = emptyList(),
+    val voiceSamples: List<VoiceSample> = emptyList(),
     val customServer: CustomServerConfig = CustomServerConfig(),
     val defaultVoiceId: String = ArabicVoiceCatalog.defaultVoice.id,
     val speedPercent: Int = 0,
@@ -44,6 +46,7 @@ class VoicePrefsStore(private val context: Context) {
         val ELEVEN_VOICES = stringPreferencesKey("elevenlabs_voices_json")
         val NUTQ_VOICES = stringPreferencesKey("nutq_voices_json")
         val CUSTOM_PACKS = stringPreferencesKey("custom_packs_json")
+        val VOICE_SAMPLES = stringPreferencesKey("voice_samples_json")
         val SRV_ENABLED = booleanPreferencesKey("custom_srv_enabled")
         val SRV_URL = stringPreferencesKey("custom_srv_url")
         val SRV_KEY = stringPreferencesKey("custom_srv_key")
@@ -64,6 +67,7 @@ class VoicePrefsStore(private val context: Context) {
             elevenVoices = decodeRemoteVoices(p[Keys.ELEVEN_VOICES].orEmpty(), VoiceEngineSource.ELEVENLABS),
             syncedNutqVoices = decodeRemoteVoices(p[Keys.NUTQ_VOICES].orEmpty(), VoiceEngineSource.EDGE_NEURAL),
             customPacks = decodePacks(p[Keys.CUSTOM_PACKS].orEmpty()),
+            voiceSamples = decodeSamples(p[Keys.VOICE_SAMPLES].orEmpty()),
             customServer = CustomServerConfig(
                 enabled = p[Keys.SRV_ENABLED] ?: false,
                 baseUrl = p[Keys.SRV_URL].orEmpty(),
@@ -111,6 +115,41 @@ class VoicePrefsStore(private val context: Context) {
     suspend fun saveCustomPacks(packs: List<CustomVoicePack>) {
         context.moodVoiceDataStore.edit { p ->
             p[Keys.CUSTOM_PACKS] = encodePacks(packs)
+        }
+    }
+
+    suspend fun saveVoiceSamples(samples: List<VoiceSample>) {
+        context.moodVoiceDataStore.edit { p ->
+            p[Keys.VOICE_SAMPLES] = encodeSamples(samples)
+        }
+    }
+
+    suspend fun upsertVoiceSample(sample: VoiceSample) {
+        context.moodVoiceDataStore.edit { p ->
+            val current = decodeSamples(p[Keys.VOICE_SAMPLES].orEmpty()).filterNot { it.id == sample.id }
+            p[Keys.VOICE_SAMPLES] = encodeSamples(listOf(sample) + current)
+        }
+    }
+
+    suspend fun upsertElevenVoice(voice: VoicePersona) {
+        context.moodVoiceDataStore.edit { p ->
+            val current = decodeRemoteVoices(p[Keys.ELEVEN_VOICES].orEmpty(), VoiceEngineSource.ELEVENLABS)
+                .filterNot { it.id == voice.id }
+            p[Keys.ELEVEN_VOICES] = encodeRemoteVoices(listOf(voice) + current)
+        }
+    }
+
+    suspend fun addCustomServerVoiceName(voiceName: String) {
+        val clean = voiceName.trim()
+        if (clean.isEmpty()) return
+        context.moodVoiceDataStore.edit { p ->
+            val current = p[Keys.SRV_VOICES].orEmpty()
+                .split(",", "\n", "،")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            if (clean !in current) {
+                p[Keys.SRV_VOICES] = (listOf(clean) + current).joinToString(", ")
+            }
         }
     }
 
@@ -277,4 +316,51 @@ class VoicePrefsStore(private val context: Context) {
             }
         }.getOrDefault(emptyList())
     }
+
+    private fun encodeSamples(samples: List<VoiceSample>): String = JSONArray().apply {
+        samples.forEach { s ->
+            put(JSONObject().apply {
+                put("id", s.id)
+                put("name", s.name)
+                put("filePath", s.filePath)
+                put("ext", s.extension)
+                put("mime", s.mimeType)
+                put("dur", s.durationSec)
+                put("source", s.source)
+                put("clonedId", s.clonedVoiceId)
+                put("clonedEngine", s.clonedEngine)
+                put("createdAtMs", s.createdAtMs)
+            })
+        }
+    }.toString()
+
+    private fun decodeSamples(raw: String): List<VoiceSample> {
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val path = o.optString("filePath")
+                    if (path.isNotBlank()) {
+                        add(
+                            VoiceSample(
+                                id = o.optString("id"),
+                                name = o.optString("name").ifBlank { "عيّنة صوتية" },
+                                filePath = path,
+                                extension = o.optString("ext", "ogg"),
+                                mimeType = o.optString("mime", "audio/ogg"),
+                                durationSec = o.optInt("dur", 0),
+                                source = o.optString("source", "device"),
+                                clonedVoiceId = o.optString("clonedId"),
+                                clonedEngine = o.optString("clonedEngine"),
+                                createdAtMs = o.optLong("createdAtMs", 0L)
+                            )
+                        )
+                    }
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
 }
+

@@ -40,6 +40,18 @@ sealed class TelegramIncoming {
         val data: String
     ) : TelegramIncoming()
 
+    data class AudioSample(
+        val updateId: Long,
+        val chatId: Long,
+        val messageId: Long,
+        val userName: String,
+        val fileId: String,
+        val durationSec: Int,
+        val fileName: String,
+        val mimeType: String,
+        val caption: String
+    ) : TelegramIncoming()
+
     data class Ignored(val updateId: Long) : TelegramIncoming()
 }
 
@@ -107,19 +119,56 @@ class TelegramApiClient(private val httpClient: OkHttpClient) {
                                     val m = u.getJSONObject("message")
                                     val chat = m.optJSONObject("chat")
                                     val from = m.optJSONObject("from")
-                                    val text = m.optString("text")
                                     val isBot = from?.optBoolean("is_bot", false) ?: false
-                                    if (chat != null && text.isNotBlank() && !isBot) {
-                                        add(
-                                            TelegramIncoming.TextMessage(
-                                                updateId = updateId,
-                                                chatId = chat.optLong("id"),
-                                                messageId = m.optLong("message_id"),
-                                                userName = from?.optString("first_name").orEmpty().ifBlank { "عضو" },
-                                                text = text
+                                    val senderName = from?.optString("first_name").orEmpty().ifBlank { "عضو" }
+                                    val text = m.optString("text")
+                                    when {
+                                        chat == null || isBot -> add(TelegramIncoming.Ignored(updateId))
+                                        m.has("voice") -> {
+                                            val v = m.getJSONObject("voice")
+                                            add(
+                                                TelegramIncoming.AudioSample(
+                                                    updateId = updateId,
+                                                    chatId = chat.optLong("id"),
+                                                    messageId = m.optLong("message_id"),
+                                                    userName = senderName,
+                                                    fileId = v.optString("file_id"),
+                                                    durationSec = v.optInt("duration", 0),
+                                                    fileName = "voice_${m.optLong("message_id")}.ogg",
+                                                    mimeType = v.optString("mime_type").ifBlank { "audio/ogg" },
+                                                    caption = m.optString("caption").trim()
+                                                )
                                             )
-                                        )
-                                    } else add(TelegramIncoming.Ignored(updateId))
+                                        }
+                                        m.has("audio") -> {
+                                            val a = m.getJSONObject("audio")
+                                            add(
+                                                TelegramIncoming.AudioSample(
+                                                    updateId = updateId,
+                                                    chatId = chat.optLong("id"),
+                                                    messageId = m.optLong("message_id"),
+                                                    userName = senderName,
+                                                    fileId = a.optString("file_id"),
+                                                    durationSec = a.optInt("duration", 0),
+                                                    fileName = a.optString("file_name").ifBlank { "audio_${m.optLong("message_id")}.mp3" },
+                                                    mimeType = a.optString("mime_type").ifBlank { "audio/mpeg" },
+                                                    caption = m.optString("caption").trim()
+                                                )
+                                            )
+                                        }
+                                        text.isNotBlank() -> {
+                                            add(
+                                                TelegramIncoming.TextMessage(
+                                                    updateId = updateId,
+                                                    chatId = chat.optLong("id"),
+                                                    messageId = m.optLong("message_id"),
+                                                    userName = senderName,
+                                                    text = text
+                                                )
+                                            )
+                                        }
+                                        else -> add(TelegramIncoming.Ignored(updateId))
+                                    }
                                 }
 
                                 else -> add(TelegramIncoming.Ignored(updateId))
@@ -189,6 +238,37 @@ class TelegramApiClient(private val httpClient: OkHttpClient) {
                     put("action", action)
                 }
                 postJson("${baseUrl(token)}/sendChatAction", payload)
+            }
+        }
+
+    suspend fun downloadFile(token: String, fileId: String): Result<Pair<ByteArray, String>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val infoReq = Request.Builder()
+                    .url("${baseUrl(token)}/getFile?file_id=$fileId")
+                    .get()
+                    .build()
+                val filePath = httpClient.newCall(infoReq).execute().use { resp ->
+                    val body = resp.body?.string().orEmpty()
+                    val json = JSONObject(body)
+                    if (!resp.isSuccessful || !json.optBoolean("ok", false)) {
+                        error(json.optString("description").ifBlank { "فشل جلب رابط الملف من تليجرام" })
+                    }
+                    json.getJSONObject("result").optString("file_path")
+                        .takeIf { it.isNotBlank() } ?: error("مسار الملف فارغ")
+                }
+
+                val dlReq = Request.Builder()
+                    .url("https://api.telegram.org/file/bot$token/$filePath")
+                    .get()
+                    .build()
+                httpClient.newCall(dlReq).execute().use { resp ->
+                    if (!resp.isSuccessful) error("فشل تحميل البصمة الصوتية (HTTP ${resp.code})")
+                    val bytes = resp.body?.bytes() ?: error("الملف الصوتي فارغ")
+                    if (bytes.size > 20 * 1024 * 1024) error("الملف أكبر من 20MB — أرسل عيّنة أقصر (10 إلى 60 ثانية)")
+                    val ext = filePath.substringAfterLast('.', "ogg").lowercase()
+                    bytes to ext
+                }
             }
         }
 

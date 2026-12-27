@@ -2,4 +2,5 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="voice_notes" path="voice_notes/" />
     <files-path name="custom_packs" path="custom_packs/" />
+    <files-path name="cloned_samples" path="cloned_samples/" />
 </paths>

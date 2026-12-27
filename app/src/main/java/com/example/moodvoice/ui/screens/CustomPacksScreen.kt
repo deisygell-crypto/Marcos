@@ -23,9 +23,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.AudioFile
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
@@ -34,6 +36,8 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -68,6 +72,7 @@ import androidx.compose.ui.unit.sp
 import com.example.moodvoice.model.CustomAudioClip
 import com.example.moodvoice.model.CustomServerConfig
 import com.example.moodvoice.model.CustomVoicePack
+import com.example.moodvoice.model.VoiceSample
 import com.example.ui.theme.VoiceBorder
 import com.example.ui.theme.VoiceCyan
 import com.example.ui.theme.VoiceCyanSoft
@@ -84,8 +89,11 @@ import com.example.ui.theme.VoiceTextSecondary
 @Composable
 fun CustomPacksScreen(
     packs: List<CustomVoicePack>,
+    voiceSamples: List<VoiceSample>,
     customServer: CustomServerConfig,
+    elevenConnected: Boolean,
     isImporting: Boolean,
+    cloningSampleId: String?,
     playingClipId: String?,
     onCreatePack: (name: String, description: String) -> Unit,
     onDeletePack: (packId: String) -> Unit,
@@ -94,11 +102,19 @@ fun CustomPacksScreen(
     onDeleteClip: (packId: String, clipId: String) -> Unit,
     onTogglePlayClip: (CustomAudioClip) -> Unit,
     onShareClip: (CustomAudioClip) -> Unit,
+    onImportVoiceSample: (uri: Uri, name: String) -> Unit,
+    onCloneVoiceSample: (sampleId: String, target: String, consentGiven: Boolean) -> Unit,
+    onUseClonedVoice: (VoiceSample) -> Unit,
+    onTogglePlaySample: (VoiceSample) -> Unit,
+    onDeleteSample: (sampleId: String) -> Unit,
     onSaveCustomServer: (CustomServerConfig) -> Unit
 ) {
     var showCreateDialog by rememberSaveable { mutableStateOf(false) }
     var newPackName by rememberSaveable { mutableStateOf("") }
     var newPackDesc by rememberSaveable { mutableStateOf("") }
+
+    var newSampleName by rememberSaveable { mutableStateOf("") }
+    var cloneConsentChecked by rememberSaveable { mutableStateOf(false) }
 
     var activeImportPackId by rememberSaveable { mutableStateOf<String?>(null) }
     var renameTarget by remember { mutableStateOf<Pair<String, CustomAudioClip>?>(null) }
@@ -130,12 +146,224 @@ fun CustomPacksScreen(
         activeImportPackId = null
     }
 
+    val sampleAudioPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            onImportVoiceSample(uri, newSampleName)
+            newSampleName = ""
+        }
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Intro banner
+        // Section 0: Instant Voice Cloning from Telegram / Phone
+        item {
+            val serverReady = customServer.enabled && customServer.baseUrl.isNotBlank()
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = VoiceSurface,
+                border = BorderStroke(1.dp, VoiceRose.copy(alpha = 0.5f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Filled.Mic, contentDescription = null, tint = VoiceRose)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("استنساخ نبرة الصوت (${voiceSamples.size})", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                            Text(
+                                text = "أرسل بصمة 10–30ث لبوت تليجرام أو اخترها من هاتفك، ثم استنسخها عبر ElevenLabs أو خادمك.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = VoiceTextSecondary
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = newSampleName,
+                        onValueChange = { newSampleName = it },
+                        label = { Text("اسم الصوت المستنسخ (مثال: صوتي الشخصي)") },
+                        singleLine = true,
+                        colors = studioTextFieldColors(VoiceRose),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("clone_sample_name_input")
+                    )
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Checkbox(
+                            checked = cloneConsentChecked,
+                            onCheckedChange = { cloneConsentChecked = it },
+                            colors = CheckboxDefaults.colors(
+                                checkedColor = VoiceEmerald,
+                                checkmarkColor = VoiceStudioBg
+                            ),
+                            modifier = Modifier.testTag("clone_consent_checkbox")
+                        )
+                        Text(
+                            text = "أقرّ أن العيّنة الصوتية لي أو لديّ موافقة صريحة من صاحبها.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.9f)
+                        )
+                    }
+
+                    Button(
+                        onClick = { sampleAudioPicker.launch(arrayOf("audio/*")) },
+                        enabled = !isImporting,
+                        colors = ButtonDefaults.buttonColors(containerColor = VoiceRose, contentColor = VoiceStudioBg),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("pick_voice_sample_button")
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("إضافة عيّنة صوتية من الهاتف", fontWeight = FontWeight.Bold)
+                    }
+
+                    if (!elevenConnected && !serverReady) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = VoiceCyanSoft,
+                            border = BorderStroke(0.8.dp, VoiceCyan.copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "ملاحظة صادقة: الهاتف وحده لا يشغّل نماذج الاستنساخ الثقيلة محلياً. سيتم حفظ عيّنتك الحقيقية الآن، ولتحويل أي نص بنفس النبرة اربط مفتاح ElevenLabs في تبويب «الأصوات» أو خادمك (XTTS-v2 / Fish Speech) بالأسفل.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.9f),
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+
+                    if (voiceSamples.isNotEmpty()) {
+                        HorizontalDivider(color = VoiceBorder)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            voiceSamples.forEach { sample ->
+                                val isPlaying = playingClipId == "sample:${sample.id}"
+                                val isCloning = cloningSampleId == sample.id
+                                val isCloned = sample.clonedVoiceId.isNotBlank()
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = VoiceStudioBg.copy(alpha = 0.6f),
+                                    border = BorderStroke(
+                                        0.8.dp,
+                                        if (isCloned) VoiceEmerald.copy(alpha = 0.5f) else VoiceBorder
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            IconButton(
+                                                onClick = { onTogglePlaySample(sample) },
+                                                modifier = Modifier.testTag("play_sample_${sample.id}")
+                                            ) {
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = if (isPlaying) VoiceRose else VoiceCyan.copy(alpha = 0.2f),
+                                                    modifier = Modifier.size(34.dp)
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Icon(
+                                                            imageVector = if (isPlaying) Icons.Filled.Stop else Icons.Filled.PlayArrow,
+                                                            contentDescription = if (isPlaying) "إيقاف" else "تشغيل ${sample.name}",
+                                                            tint = if (isPlaying) VoiceStudioBg else VoiceCyan,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(sample.name, style = MaterialTheme.typography.titleSmall, color = Color.White, maxLines = 1)
+                                                val meta = buildString {
+                                                    append(if (sample.source == "telegram") "من تليجرام" else "من الهاتف")
+                                                    if (sample.durationSec > 0) append(" • ${sample.durationSec}ث")
+                                                    append(if (isCloned) " • مستنسخ جاهز" else " • محفوظة محلياً")
+                                                }
+                                                Text(
+                                                    text = meta,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (isCloned) VoiceEmerald else VoiceTextSecondary
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = { onDeleteSample(sample.id) },
+                                                modifier = Modifier.testTag("delete_sample_${sample.id}")
+                                            ) {
+                                                Icon(Icons.Outlined.DeleteOutline, contentDescription = "حذف ${sample.name}", tint = VoiceDanger, modifier = Modifier.size(19.dp))
+                                            }
+                                        }
+
+                                        if (isCloned) {
+                                            OutlinedButton(
+                                                onClick = { onUseClonedVoice(sample) },
+                                                border = BorderStroke(1.dp, VoiceEmerald.copy(alpha = 0.7f)),
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = VoiceEmerald, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("تفعيل هذا الصوت المستنسخ الآن", color = VoiceEmerald, fontWeight = FontWeight.Bold)
+                                            }
+                                        } else {
+                                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                if (elevenConnected) {
+                                                    Button(
+                                                        onClick = { onCloneVoiceSample(sample.id, "elevenlabs", cloneConsentChecked) },
+                                                        enabled = !isCloning && cloningSampleId == null,
+                                                        colors = ButtonDefaults.buttonColors(containerColor = VoiceGold, contentColor = VoiceStudioBg),
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .testTag("clone_11_${sample.id}")
+                                                    ) {
+                                                        if (isCloning) {
+                                                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = VoiceStudioBg)
+                                                        } else {
+                                                            Text("استنساخ ElevenLabs", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                                        }
+                                                    }
+                                                }
+                                                if (serverReady) {
+                                                    Button(
+                                                        onClick = { onCloneVoiceSample(sample.id, "custom_server", cloneConsentChecked) },
+                                                        enabled = !isCloning && cloningSampleId == null,
+                                                        colors = ButtonDefaults.buttonColors(containerColor = VoiceCyan, contentColor = VoiceStudioBg),
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .testTag("clone_srv_${sample.id}")
+                                                    ) {
+                                                        if (isCloning) {
+                                                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = VoiceStudioBg)
+                                                        } else {
+                                                            Text("استنساخ الخادم", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Intro banner for local packs
         item {
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -150,7 +378,7 @@ fun CustomPacksScreen(
                 ) {
                     Icon(Icons.Outlined.Info, contentDescription = null, tint = VoiceCyan, modifier = Modifier.size(18.dp))
                     Text(
-                        text = "أضف حزمك الصوتية الخاصة (MP3 / OGG / WAV / M4A) مباشرة من هاتفك بدون أي صلاحيات تخزين! سيرسلها بوت تليجرام تلقائياً عند أمر /packs أو عند كتابة اسم أي مقطع.",
+                        text = "أضف حزمك الصوتية الجاهزة (MP3 / OGG / WAV / M4A) مباشرة من هاتفك بدون صلاحيات تخزين! سيرسلها بوت تليجرام تلقائياً عند أمر /packs أو عند كتابة اسم أي مقطع.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.92f)
                     )

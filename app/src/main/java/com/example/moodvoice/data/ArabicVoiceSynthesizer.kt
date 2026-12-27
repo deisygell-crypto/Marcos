@@ -9,11 +9,14 @@ import com.example.moodvoice.model.VoicePersona
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
 data class NutqQuota(
     val limit: Int,
@@ -318,4 +321,108 @@ class ArabicVoiceSynthesizer(
                 )
             }
         }
+
+    suspend fun cloneVoiceElevenLabs(
+        apiKey: String,
+        name: String,
+        audioFile: File,
+        mimeType: String = "audio/ogg"
+    ): Result<VoicePersona> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanKey = apiKey.trim()
+            if (cleanKey.isEmpty()) error("أدخل مفتاح ElevenLabs API أولاً داخل تبويب الأصوات")
+            if (!audioFile.exists() || audioFile.length() < 1024) error("ملف العيّنة الصوتية غير صالح أو قصير جداً")
+            val body = MultipartBody.Builder()
+                .setType(MultipartBody.FORM)
+                .addFormDataPart("name", name.trim().ifBlank { "MoodVoice Clone" })
+                .addFormDataPart("description", "Cloned via Mood Voice Android app with user consent")
+                .addFormDataPart("files", audioFile.name, audioFile.asRequestBody(mimeType.toMediaType()))
+                .build()
+            val req = Request.Builder()
+                .url("https://api.elevenlabs.io/v1/voices/add")
+                .header("xi-api-key", cleanKey)
+                .header("Accept", "application/json")
+                .post(body)
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                val respText = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    val msg = runCatching {
+                        JSONObject(respText).optJSONObject("detail")?.optString("message")
+                            ?: JSONObject(respText).optString("message")
+                    }.getOrNull()
+                    error(msg?.takeIf { it.isNotBlank() } ?: "فشل الاستنساخ على ElevenLabs (HTTP ${resp.code})")
+                }
+                val json = JSONObject(respText)
+                val voiceId = json.optString("voice_id").takeIf { it.isNotBlank() }
+                    ?: error("لم يُرجع ElevenLabs معرّف voice_id")
+                val safeName = name.trim().ifBlank { voiceId }
+                VoicePersona(
+                    id = "11:$voiceId",
+                    nameAr = safeName,
+                    subtitleAr = "صوت مستنسخ حقيقي • ElevenLabs",
+                    dialect = null,
+                    engineSource = VoiceEngineSource.ELEVENLABS,
+                    engineVoiceId = voiceId,
+                    localeTag = "ar",
+                    sampleText = "أهلاً بك، هذه تجربة حقيقية بصوت $safeName المستنسخ عبر ElevenLabs."
+                )
+            }
+        }
+    }
+
+    suspend fun cloneVoiceCustomServer(
+        cfg: CustomServerConfig,
+        name: String,
+        audioFile: File,
+        mimeType: String = "audio/ogg"
+    ): Result<VoicePersona> = withContext(Dispatchers.IO) {
+        runCatching {
+            val base = cfg.baseUrl.trim().trimEnd('/')
+            if (!cfg.enabled || base.isBlank()) error("فعّل الخادم الصوتي المخصّص وأدخل الرابط أولاً")
+            if (!audioFile.exists() || audioFile.length() < 1024) error("ملف العيّنة الصوتية غير صالح أو قصير جداً")
+            val endpoint = when {
+                base.endsWith("/clone") -> base
+                base.endsWith("/v1/audio/speech") -> base.removeSuffix("/v1/audio/speech") + "/v1/voices/clone"
+                else -> "$base/v1/voices/clone"
+            }
+            val safeName = name.trim().ifBlank { "voice_${System.currentTimeMillis() % 10000}" }
+            val body = MultipartBody.Builder()
+                .setType(MultipartBody.FORM)
+                .addFormDataPart("name", safeName)
+                .addFormDataPart("language", "ar")
+                .addFormDataPart("file", audioFile.name, audioFile.asRequestBody(mimeType.toMediaType()))
+                .build()
+            val reqBuilder = Request.Builder()
+                .url(endpoint)
+                .header("Accept", "application/json")
+                .post(body)
+            if (cfg.apiKey.isNotBlank()) {
+                reqBuilder.header("Authorization", "Bearer ${cfg.apiKey.trim()}")
+            }
+            httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                val respText = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    error("خادم الاستنساخ أعاد HTTP ${resp.code}: ${respText.take(160)}")
+                }
+                val json = runCatching { JSONObject(respText) }.getOrNull()
+                val voiceId = json?.optString("voice_id")
+                    ?.ifBlank { json.optString("id") }
+                    ?.ifBlank { json.optString("voice") }
+                    ?.ifBlank { safeName }
+                    ?: safeName
+                VoicePersona(
+                    id = "custom_srv:$voiceId",
+                    nameAr = safeName,
+                    subtitleAr = "صوت مستنسخ • خادم مخصّص",
+                    dialect = null,
+                    engineSource = VoiceEngineSource.CUSTOM_SERVER,
+                    engineVoiceId = voiceId,
+                    localeTag = "ar",
+                    sampleText = "أهلاً بك، هذه تجربة حقيقية بصوت $safeName المستنسخ على خادمك الخاص."
+                )
+            }
+        }
+    }
 }
+

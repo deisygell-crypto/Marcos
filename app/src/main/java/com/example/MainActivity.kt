@@ -127,6 +127,7 @@ private fun MoodVoiceRoot(viewModel: MoodVoiceViewModel) {
     val isFetchingEleven by viewModel.isFetchingEleven.collectAsStateWithLifecycle()
     val isSyncingNutq by viewModel.isSyncingNutq.collectAsStateWithLifecycle()
     val isImportingPack by viewModel.isImportingPack.collectAsStateWithLifecycle()
+    val cloningSampleId by viewModel.cloningSampleId.collectAsStateWithLifecycle()
     val isVerifying by viewModel.isVerifying.collectAsStateWithLifecycle()
     val selectedDialect by viewModel.selectedDialectFilter.collectAsStateWithLifecycle()
     val voiceSearchQuery by viewModel.voiceSearchQuery.collectAsStateWithLifecycle()
@@ -320,8 +321,11 @@ private fun MoodVoiceRoot(viewModel: MoodVoiceViewModel) {
 
                             VoiceTab.PACKS -> CustomPacksScreen(
                                 packs = settings.customPacks,
+                                voiceSamples = settings.voiceSamples,
                                 customServer = settings.customServer,
+                                elevenConnected = settings.elevenLabsApiKey.isNotBlank(),
                                 isImporting = isImportingPack,
+                                cloningSampleId = cloningSampleId,
                                 playingClipId = playingClipId,
                                 onCreatePack = viewModel::createCustomPack,
                                 onDeletePack = viewModel::deleteCustomPack,
@@ -334,6 +338,11 @@ private fun MoodVoiceRoot(viewModel: MoodVoiceViewModel) {
                                         context.startActivity(Intent.createChooser(shareIntent, "مشاركة المقطع الصوتي"))
                                     }
                                 },
+                                onImportVoiceSample = viewModel::importVoiceSample,
+                                onCloneVoiceSample = viewModel::cloneVoiceSample,
+                                onUseClonedVoice = viewModel::useClonedVoice,
+                                onTogglePlaySample = viewModel::togglePlayVoiceSample,
+                                onDeleteSample = viewModel::deleteVoiceSample,
                                 onSaveCustomServer = viewModel::saveCustomServer
                             )
 

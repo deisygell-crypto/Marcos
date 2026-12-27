@@ -21,6 +21,7 @@ import com.example.moodvoice.model.CustomServerConfig
 import com.example.moodvoice.model.CustomVoicePack
 import com.example.moodvoice.model.SynthesizedAudio
 import com.example.moodvoice.model.VoicePersona
+import com.example.moodvoice.model.VoiceSample
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -63,6 +64,9 @@ class MoodVoiceViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _isImportingPack = MutableStateFlow(false)
     val isImportingPack: StateFlow<Boolean> = _isImportingPack.asStateFlow()
+
+    private val _cloningSampleId = MutableStateFlow<String?>(null)
+    val cloningSampleId: StateFlow<String?> = _cloningSampleId.asStateFlow()
 
     private val _isVerifying = MutableStateFlow(false)
     val isVerifying: StateFlow<Boolean> = _isVerifying.asStateFlow()
@@ -445,6 +449,164 @@ class MoodVoiceViewModel(application: Application) : AndroidViewModel(applicatio
             _snackbar.tryEmit("تعذر مشاركة المقطع: ${it.message}")
             null
         }
+    }
+
+    // ---- Instant Voice Sample Cloning (from Telegram or Device) ----
+
+    fun importVoiceSample(uri: Uri, name: String) {
+        viewModelScope.launch {
+            _isImportingPack.value = true
+            val maxBytes = 20L * 1024L * 1024L
+            val savedSample = withContext(Dispatchers.IO) {
+                runCatching {
+                    val cr = app.contentResolver
+                    val displayName = queryDisplayName(uri) ?: "voice_sample.mp3"
+                    val mime = cr.getType(uri)?.takeIf { it.isNotBlank() } ?: "audio/mpeg"
+                    val extFromName = displayName.substringAfterLast('.', "").lowercase()
+                    val ext = when {
+                        extFromName in setOf("mp3", "ogg", "wav", "m4a", "opus", "aac", "flac") -> extFromName
+                        else -> MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)?.lowercase() ?: "mp3"
+                    }
+                    val finalName = name.trim()
+                        .ifBlank { displayName.substringBeforeLast('.').trim() }
+                        .ifBlank { "صوتي_المستنسخ" }
+                        .take(40)
+                    val sample = VoiceSample(
+                        name = finalName,
+                        filePath = "",
+                        extension = ext,
+                        mimeType = mime,
+                        source = "device"
+                    )
+                    val dir = File(app.filesDir, "cloned_samples").apply { mkdirs() }
+                    val destFile = File(dir, "${sample.id}.$ext")
+                    cr.openInputStream(uri)?.use { input ->
+                        destFile.outputStream().use { output ->
+                            val buffer = ByteArray(16 * 1024)
+                            var total = 0L
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read <= 0) break
+                                total += read
+                                if (total > maxBytes) error("الملف أكبر من 20MB — اختر عيّنة أقصر")
+                                output.write(buffer, 0, read)
+                            }
+                        }
+                    } ?: error("تعذر قراءة الملف المختار")
+                    if (!destFile.exists() || destFile.length() < 1024) {
+                        destFile.delete()
+                        error("ملف الصوت قصير جداً")
+                    }
+                    sample.copy(filePath = destFile.absolutePath)
+                }
+            }
+            savedSample.onSuccess { s ->
+                prefs.upsertVoiceSample(s)
+                app.runtimeBus.log("تم حفظ عيّنة صوتية جديدة: «${s.name}»")
+                _snackbar.tryEmit("تم حفظ العيّنة «${s.name}» — فعّل الإقرار واضغط استنساخ!")
+            }.onFailure { err ->
+                _snackbar.tryEmit(err.message ?: "تعذر استيراد العيّنة الصوتية")
+            }
+            _isImportingPack.value = false
+        }
+    }
+
+    fun cloneVoiceSample(sampleId: String, target: String, consentGiven: Boolean) {
+        if (!consentGiven) {
+            _snackbar.tryEmit("يجب الموافقة على إقرار امتلاك الصوت أو إذن صاحبه أولاً")
+            return
+        }
+        if (_cloningSampleId.value != null) return
+        viewModelScope.launch {
+            val s = prefs.getSnapshot()
+            val sample = s.voiceSamples.firstOrNull { it.id == sampleId } ?: return@launch
+            val file = File(sample.filePath)
+            if (!file.exists()) {
+                _snackbar.tryEmit("ملف العيّنة غير موجود على الجهاز — أعد إرساله أو استيراده")
+                return@launch
+            }
+            _cloningSampleId.value = sampleId
+            val isEleven = target == "elevenlabs"
+            val result = if (isEleven) {
+                synthesizer.cloneVoiceElevenLabs(
+                    apiKey = s.elevenLabsApiKey,
+                    name = sample.name,
+                    audioFile = file,
+                    mimeType = sample.mimeType
+                )
+            } else {
+                synthesizer.cloneVoiceCustomServer(
+                    cfg = s.customServer,
+                    name = sample.name,
+                    audioFile = file,
+                    mimeType = sample.mimeType
+                )
+            }
+            result.onSuccess { persona ->
+                if (isEleven) {
+                    prefs.upsertElevenVoice(persona)
+                } else {
+                    prefs.addCustomServerVoiceName(persona.engineVoiceId)
+                }
+                prefs.upsertVoiceSample(
+                    sample.copy(
+                        clonedVoiceId = persona.id,
+                        clonedEngine = if (isEleven) "elevenlabs" else "custom_server"
+                    )
+                )
+                prefs.setDefaultVoice(persona.id)
+                app.runtimeBus.log("تم استنساخ وتفعيل «${persona.nameAr}» (${persona.engineVoiceId})")
+                _snackbar.tryEmit("تم استنساخ «${persona.nameAr}» وتعيينه للاستوديو والبوت!")
+            }.onFailure { err ->
+                val msg = err.message ?: "تعذر استنساخ الصوت"
+                app.runtimeBus.log("فشل استنساخ «${sample.name}»: $msg", isError = true)
+                _snackbar.tryEmit(msg)
+            }
+            _cloningSampleId.value = null
+        }
+    }
+
+    fun useClonedVoice(sample: VoiceSample) {
+        if (sample.clonedVoiceId.isBlank()) return
+        viewModelScope.launch {
+            prefs.setDefaultVoice(sample.clonedVoiceId)
+            _snackbar.tryEmit("تم تفعيل صوت «${sample.name}» للاستوديو!")
+        }
+    }
+
+    fun deleteVoiceSample(sampleId: String) {
+        viewModelScope.launch {
+            if (_playingClipId.value == "sample:$sampleId") releasePlayer()
+            val current = prefs.getSnapshot().voiceSamples
+            val target = current.firstOrNull { it.id == sampleId } ?: return@launch
+            withContext(Dispatchers.IO) { runCatching { File(target.filePath).delete() } }
+            prefs.saveVoiceSamples(current.filterNot { it.id == sampleId })
+            _snackbar.tryEmit("تم حذف العيّنة «${target.name}»")
+        }
+    }
+
+    fun togglePlayVoiceSample(sample: VoiceSample) {
+        val playKey = "sample:${sample.id}"
+        if (_playingClipId.value == playKey) {
+            releasePlayer()
+            return
+        }
+        val file = File(sample.filePath)
+        if (!file.exists()) {
+            _snackbar.tryEmit("ملف العيّنة غير موجود على الجهاز")
+            return
+        }
+        playAudioFile(
+            file = file,
+            onStart = {
+                _playingClipId.value = playKey
+                _previewingVoiceId.value = null
+                _isPlayingStudio.value = false
+            },
+            onEnd = {
+                _playingClipId.value = null
+            }
+        )
     }
 
     // ---- Telegram Bot Controls ----

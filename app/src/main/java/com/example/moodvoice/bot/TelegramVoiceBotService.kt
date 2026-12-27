@@ -22,6 +22,7 @@ import com.example.moodvoice.model.CustomAudioClip
 import com.example.moodvoice.model.CustomVoicePack
 import com.example.moodvoice.model.SynthesizedAudio
 import com.example.moodvoice.model.VoicePersona
+import com.example.moodvoice.model.VoiceSample
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -117,6 +118,7 @@ class TelegramVoiceBotService : Service() {
                     offset = maxOf(offset, getUpdateId(incoming) + 1L)
                     when (incoming) {
                         is TelegramIncoming.TextMessage -> launchMessageHandler(token, incoming)
+                        is TelegramIncoming.AudioSample -> launchAudioSampleHandler(token, incoming)
                         is TelegramIncoming.CallbackTap -> launchCallbackHandler(token, incoming)
                         is TelegramIncoming.Ignored -> Unit
                     }
@@ -145,6 +147,18 @@ class TelegramVoiceBotService : Service() {
         serviceScope.launch {
             val text = msg.text.trim()
             val snapshot = app.prefsStore.getSnapshot()
+            if (text.startsWith("/clone")) {
+                app.telegramClient.sendMessage(
+                    token = token,
+                    chatId = msg.chatId,
+                    text = "🧬 استنساخ نبرة الصوت (من بصمتك):\n\n" +
+                        "أرسل الآن بصمة صوتية واضحة (10 إلى 30 ثانية بدون موسيقى أو ضوضاء) أو ملف صوتي بصوتك أو بموافقة صاحبه.\n" +
+                        "• يمكنك كتابة اسم الصوت في وصف الرسالة (Caption).\n" +
+                        "• سأحفظ العيّنة محلياً وأعطيك زر استنساخ فوري عبر ElevenLabs أو خادمك المخصّص، ثم أي نص ترسله بعدها يتحول لنفس الصوت!"
+                )
+                return@launch
+            }
+
             if (text.startsWith("/packs")) {
                 if (snapshot.customPacks.isEmpty()) {
                     app.telegramClient.sendMessage(token, msg.chatId, "لا توجد حزم صوتية مخصّصة مضافة بعد داخل التطبيق.")
@@ -199,6 +213,69 @@ class TelegramVoiceBotService : Service() {
 
             val voice = findVoice(savedVoiceId, snapshot)
             synthesizeAndSendVoice(token, msg.chatId, msg.messageId, msg.userName, text, voice, snapshot)
+        }
+    }
+
+    private fun launchAudioSampleHandler(token: String, incoming: TelegramIncoming.AudioSample) {
+        serviceScope.launch {
+            app.telegramClient.sendChatAction(token, incoming.chatId, "typing")
+            val dlRes = app.telegramClient.downloadFile(token, incoming.fileId)
+            val (bytes, ext) = dlRes.getOrElse { err ->
+                app.runtimeBus.log("فشل تنزيل عيّنة صوت من ${incoming.userName}: ${err.message}", isError = true)
+                app.telegramClient.sendMessage(
+                    token = token,
+                    chatId = incoming.chatId,
+                    text = "⚠️ تعذر حفظ العيّنة الصوتية: ${err.message}",
+                    replyToMessageId = incoming.messageId
+                )
+                return@launch
+            }
+
+            val dir = File(app.filesDir, "cloned_samples").apply { mkdirs() }
+            val sampleName = incoming.caption
+                .ifBlank { "صوت_${incoming.userName}_${incoming.messageId % 1000}" }
+                .take(40)
+            val sample = VoiceSample(
+                name = sampleName,
+                filePath = "",
+                extension = ext,
+                mimeType = incoming.mimeType.ifBlank { if (ext == "ogg") "audio/ogg" else "audio/mpeg" },
+                durationSec = incoming.durationSec,
+                source = "telegram"
+            )
+            val destFile = File(dir, "${sample.id}.$ext")
+            runCatching { destFile.writeBytes(bytes) }.onFailure { err ->
+                app.telegramClient.sendMessage(token, incoming.chatId, "⚠️ تعذر حفظ الملف على الهاتف: ${err.message}", replyToMessageId = incoming.messageId)
+                return@launch
+            }
+
+            val savedSample = sample.copy(filePath = destFile.absolutePath)
+            app.prefsStore.upsertVoiceSample(savedSample)
+            app.runtimeBus.log("تم حفظ عيّنة صوتية من ${incoming.userName}: «${savedSample.name}» (${incoming.durationSec}ث)")
+
+            val snapshot = app.prefsStore.getSnapshot()
+            val buttons = mutableListOf<List<InlineButton>>()
+            if (snapshot.elevenLabsApiKey.isNotBlank()) {
+                buttons.add(listOf(InlineButton("🧬 استنساخ عبر ElevenLabs الآن", "$CB_CLONE_11_PREFIX${savedSample.id}")))
+            }
+            if (snapshot.customServer.enabled && snapshot.customServer.baseUrl.isNotBlank()) {
+                buttons.add(listOf(InlineButton("🖥️ استنساخ عبر الخادم المخصّص", "$CB_CLONE_SRV_PREFIX${savedSample.id}")))
+            }
+            buttons.add(listOf(InlineButton("⬅️ قائمة الأصوات", CB_MENU)))
+
+            val hint = if (snapshot.elevenLabsApiKey.isBlank() && !(snapshot.customServer.enabled && snapshot.customServer.baseUrl.isNotBlank())) {
+                "\n\n📌 تم حفظ العيّنة الحقيقية داخل التطبيق (تبويب «الحزم»).\nلإتمام الاستنساخ الفوري وتوليد النصوص بنفس النبرة، اربط مفتاح ElevenLabs أو خادمك المخصّص (XTTS-v2 / Fish Speech) ثم اضغط «استنساخ».\n(ملاحظة: الهاتف وحده لا يستطيع تشغيل نماذج الاستنساخ الثقيلة محلياً)."
+            } else {
+                "\n\nاضغط زر الاستنساخ بالأسفل لإنشاء صوت حقيقي بنفس النبرة، وبعدها أرسل أي نص وسأحوله فوراً!"
+            }
+
+            app.telegramClient.sendMessage(
+                token = token,
+                chatId = incoming.chatId,
+                text = "✅ تم استلام وحفظ عيّنة الصوت «${savedSample.name}» (${incoming.durationSec} ثانية).$hint",
+                keyboard = buttons,
+                replyToMessageId = incoming.messageId
+            )
         }
     }
 
@@ -293,6 +370,65 @@ class TelegramVoiceBotService : Service() {
 
                     pendingTexts.remove(cb.chatId)?.let { pending ->
                         synthesizeAndSendVoice(token, cb.chatId, pending.first, cb.userName, pending.second, voice, snapshot)
+                    }
+                }
+
+                data.startsWith(CB_CLONE_11_PREFIX) || data.startsWith(CB_CLONE_SRV_PREFIX) -> {
+                    val isEleven = data.startsWith(CB_CLONE_11_PREFIX)
+                    val sampleId = data.removePrefix(if (isEleven) CB_CLONE_11_PREFIX else CB_CLONE_SRV_PREFIX)
+                    val sample = snapshot.voiceSamples.firstOrNull { it.id == sampleId }
+                    if (sample == null) {
+                        app.telegramClient.answerCallbackQuery(token, cb.callbackId, "العيّنة غير موجودة")
+                        return@launch
+                    }
+                    app.telegramClient.answerCallbackQuery(token, cb.callbackId, "جاري استنساخ نبرة الصوت...")
+                    app.telegramClient.sendChatAction(token, cb.chatId, "typing")
+                    val audioFile = File(sample.filePath)
+                    val cloneRes = if (isEleven) {
+                        app.voiceSynthesizer.cloneVoiceElevenLabs(
+                            apiKey = snapshot.elevenLabsApiKey,
+                            name = sample.name,
+                            audioFile = audioFile,
+                            mimeType = sample.mimeType
+                        )
+                    } else {
+                        app.voiceSynthesizer.cloneVoiceCustomServer(
+                            cfg = snapshot.customServer,
+                            name = sample.name,
+                            audioFile = audioFile,
+                            mimeType = sample.mimeType
+                        )
+                    }
+                    cloneRes.onSuccess { persona ->
+                        if (isEleven) {
+                            app.prefsStore.upsertElevenVoice(persona)
+                        } else {
+                            app.prefsStore.addCustomServerVoiceName(persona.engineVoiceId)
+                        }
+                        app.prefsStore.upsertVoiceSample(
+                            sample.copy(
+                                clonedVoiceId = persona.id,
+                                clonedEngine = if (isEleven) "elevenlabs" else "custom_server"
+                            )
+                        )
+                        app.prefsStore.setUserVoice(cb.chatId, persona.id)
+                        app.runtimeBus.log("تم استنساخ وتفعيل صوت «${persona.nameAr}» لـ ${cb.userName} (${persona.engineVoiceId})")
+                        app.telegramClient.editMessageText(
+                            token = token,
+                            chatId = cb.chatId,
+                            messageId = cb.messageId,
+                            text = "🎉 تم استنساخ نبرة «${persona.nameAr}» بنجاح وتعيينها لك!\nالمعرّف: ${persona.engineVoiceId}\n\nأرسل أي نص الآن وسأقرأه بنفس الصوت!",
+                            keyboard = listOf(listOf(InlineButton("تغيير الصوت / الحزم", CB_MENU)))
+                        )
+                    }.onFailure { err ->
+                        val msg = err.message ?: "خطأ غير معروف"
+                        app.runtimeBus.log("فشل الاستنساخ لـ ${cb.userName}: $msg", isError = true)
+                        app.telegramClient.sendMessage(
+                            token = token,
+                            chatId = cb.chatId,
+                            text = "⚠️ تعذر استنساخ العيّنة:\n$msg",
+                            replyToMessageId = cb.messageId
+                        )
                     }
                 }
 
@@ -455,6 +591,7 @@ class TelegramVoiceBotService : Service() {
 
     private fun getUpdateId(incoming: TelegramIncoming): Long = when (incoming) {
         is TelegramIncoming.TextMessage -> incoming.updateId
+        is TelegramIncoming.AudioSample -> incoming.updateId
         is TelegramIncoming.CallbackTap -> incoming.updateId
         is TelegramIncoming.Ignored -> incoming.updateId
     }
@@ -544,6 +681,8 @@ class TelegramVoiceBotService : Service() {
         private const val CB_PACK_PREFIX = "mv:p:"
         private const val CB_CLIP_PREFIX = "mv:c:"
         private const val CB_VOICE_PREFIX = "mv:v:"
+        private const val CB_CLONE_11_PREFIX = "mv:cl11:"
+        private const val CB_CLONE_SRV_PREFIX = "mv:clsrv:"
 
         fun start(context: Context, token: String) {
             val intent = Intent(context, TelegramVoiceBotService::class.java).apply {

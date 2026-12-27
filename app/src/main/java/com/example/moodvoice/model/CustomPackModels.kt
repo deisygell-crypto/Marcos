@@ -46,3 +46,17 @@ data class CustomServerConfig(
             }
     }
 }
+
+data class VoiceSample(
+    val id: String = UUID.randomUUID().toString().replace("-", "").take(12),
+    val name: String,
+    val filePath: String,
+    val extension: String = "ogg",
+    val mimeType: String = "audio/ogg",
+    val durationSec: Int = 0,
+    val source: String = "device", // "telegram" or "device"
+    val clonedVoiceId: String = "",
+    val clonedEngine: String = "", // "elevenlabs" or "custom_server"
+    val createdAtMs: Long = System.currentTimeMillis()
+)
+
