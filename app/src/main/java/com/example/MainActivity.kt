@@ -1,12 +1,12 @@
 package com.example
 
-import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,16 +19,12 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Android
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.FolderCopy
-import androidx.compose.material.icons.filled.ManageAccounts
-import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material.icons.outlined.Android
-import androidx.compose.material.icons.outlined.Build
-import androidx.compose.material.icons.outlined.FolderCopy
-import androidx.compose.material.icons.outlined.ManageAccounts
-import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -57,50 +53,43 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.moodapk.ui.MoodApkViewModel
-import com.example.moodapk.ui.screens.AccountScreen
-import com.example.moodapk.ui.screens.BuildScreen
-import com.example.moodapk.ui.screens.HistoryScreen
-import com.example.moodapk.ui.screens.LiveBuildScreen
-import com.example.moodapk.ui.screens.ReposScreen
-import com.example.ui.theme.ForgeBg
-import com.example.ui.theme.ForgeCyan
-import com.example.ui.theme.ForgeEmerald
-import com.example.ui.theme.ForgeEmeraldSoft
-import com.example.ui.theme.ForgeSurface
-import com.example.ui.theme.ForgeTextSecondary
-import com.example.ui.theme.MoodApkTheme
-
-enum class BuilderTab(
-    val route: String,
-    val labelAr: String,
-    val titleAr: String,
-    val selectedIcon: ImageVector,
-    val unselectedIcon: ImageVector
-) {
-    BUILD("build", "بناء", "صانع تطبيقات • بناء APK", Icons.Filled.Build, Icons.Outlined.Build),
-    LIVE("live", "المباشر", "متابعة البناء على GitHub", Icons.Filled.Terminal, Icons.Outlined.Terminal),
-    HISTORY("history", "التطبيقات", "ملفات APK والمشاريع", Icons.Filled.Android, Icons.Outlined.Android),
-    REPOS("repos", "المستودعات", "مستودعات GitHub", Icons.Filled.FolderCopy, Icons.Outlined.FolderCopy),
-    ACCOUNT("account", "الحساب", "حساب GitHub والإعدادات", Icons.Filled.ManageAccounts, Icons.Outlined.ManageAccounts)
-}
+import com.example.arabvoice.configureAppCheck
+import com.example.arabvoice.data.AppTab
+import com.example.arabvoice.data.ArabDialect
+import com.example.arabvoice.data.AudioStorageAndShare
+import com.example.arabvoice.data.VoiceCategory
+import com.example.arabvoice.ui.StudioViewModel
+import com.example.arabvoice.ui.screens.LibraryScreen
+import com.example.arabvoice.ui.screens.StudioScreen
+import com.example.arabvoice.ui.screens.VoicesScreen
+import com.example.ui.theme.ArabVoiceTheme
+import com.example.ui.theme.StudioBg
+import com.example.ui.theme.StudioEmeraldBright
+import com.example.ui.theme.StudioEmeraldSoft
+import com.example.ui.theme.StudioSurface
+import com.example.ui.theme.StudioSurfaceElevated
+import com.example.ui.theme.StudioTeal
+import com.example.ui.theme.StudioTextSecondary
 
 class MainActivity : ComponentActivity() {
-    private val viewModel: MoodApkViewModel by viewModels()
+    private val viewModel: StudioViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // STEP 1: Configure App Check with launch intent before any UI, ViewModels, or Firebase calls
+        configureAppCheck(this, intent)
+
         enableEdgeToEdge()
         setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                MoodApkTheme {
-                    MoodApkRoot(viewModel = viewModel)
+                ArabVoiceTheme {
+                    ArabVoiceRoot(viewModel = viewModel)
                 }
             }
         }
@@ -109,52 +98,57 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MoodApkRoot(viewModel: MoodApkViewModel) {
-    val context = LocalContext.current
+private fun ArabVoiceRoot(viewModel: StudioViewModel) {
     val snackbarHostState = remember { SnackbarHostState() }
-    var currentTab by rememberSaveable { mutableStateOf(BuilderTab.BUILD) }
+    var currentTab by rememberSaveable { mutableStateOf(AppTab.STUDIO) }
 
     val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val tokenInput by viewModel.tokenInput.collectAsStateWithLifecycle()
-    val isVerifyingToken by viewModel.isVerifyingToken.collectAsStateWithLifecycle()
-    val userRepos by viewModel.userRepos.collectAsStateWithLifecycle()
-    val isLoadingRepos by viewModel.isLoadingRepos.collectAsStateWithLifecycle()
+    val speakers by viewModel.speakers.collectAsStateWithLifecycle()
+    val textInput by viewModel.textInput.collectAsStateWithLifecycle()
+    val lastOriginalText by viewModel.lastOriginalText.collectAsStateWithLifecycle()
+    val aiState by viewModel.aiState.collectAsStateWithLifecycle()
+    val generationStage by viewModel.generationStage.collectAsStateWithLifecycle()
+    val generationError by viewModel.generationError.collectAsStateWithLifecycle()
+    val isSyncingVoices by viewModel.isSyncingVoices.collectAsStateWithLifecycle()
+    val previewingSpeakerId by viewModel.isPreviewingSpeakerId.collectAsStateWithLifecycle()
+    val latestClip by viewModel.latestClip.collectAsStateWithLifecycle()
+    val playback by viewModel.playback.collectAsStateWithLifecycle()
 
-    val inspection by viewModel.inspection.collectAsStateWithLifecycle()
-    val isInspecting by viewModel.isInspecting.collectAsStateWithLifecycle()
-    val selectedLanguage by viewModel.selectedLanguage.collectAsStateWithLifecycle()
-    val appName by viewModel.appName.collectAsStateWithLifecycle()
-    val packageName by viewModel.packageName.collectAsStateWithLifecycle()
-    val versionName by viewModel.versionName.collectAsStateWithLifecycle()
-    val repoName by viewModel.repoName.collectAsStateWithLifecycle()
-    val isPrivateRepo by viewModel.isPrivateRepo.collectAsStateWithLifecycle()
-    val minSdk by viewModel.minSdk.collectAsStateWithLifecycle()
-    val universalAbis by viewModel.universalAbis.collectAsStateWithLifecycle()
-    val selectedPermissions by viewModel.selectedPermissions.collectAsStateWithLifecycle()
-    val customIconBytes by viewModel.customIconBytes.collectAsStateWithLifecycle()
-    val customIconLabel by viewModel.customIconLabel.collectAsStateWithLifecycle()
-    val isStartingBuild by viewModel.isStartingBuild.collectAsStateWithLifecycle()
-    val live by viewModel.live.collectAsStateWithLifecycle()
+    val activeSpeaker = remember(settings, speakers) { viewModel.activeSpeaker() }
+    val availableSpeakers = remember(settings, speakers) { viewModel.speakersForCurrentSelection() }
 
-    val githubConnected = settings.githubToken.isNotBlank() && settings.githubUsername.isNotBlank()
-
-    fun openSafeUrl(rawUrl: String) {
-        val uri = runCatching { Uri.parse(rawUrl.trim()) }.getOrNull() ?: return
-        val scheme = uri.scheme?.lowercase()
-        if (scheme == "https" || scheme == "http") {
-            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+    val folderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.onOutputFolderPicked(uri)
         }
     }
 
-    BackHandler(enabled = currentTab != BuilderTab.BUILD) {
-        currentTab = BuilderTab.BUILD
+    val createMp3Launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("audio/mpeg")
+    ) { uri ->
+        if (uri != null) {
+            viewModel.onCreateDocumentPicked(uri)
+        }
+    }
+
+    BackHandler(enabled = currentTab != AppTab.STUDIO) {
+        currentTab = AppTab.STUDIO
     }
 
     LaunchedEffect(Unit) {
         viewModel.snackbar.collect { msg -> snackbarHostState.showSnackbar(msg) }
     }
+
     LaunchedEffect(Unit) {
-        viewModel.openLiveTabEvent.collect { currentTab = BuilderTab.LIVE }
+        viewModel.requestSaveDocumentFallback.collect { clip ->
+            val name = AudioStorageAndShare.buildSuggestedFileName(
+                ArabDialect.fromId(clip.dialectId),
+                VoiceCategory.fromId(clip.categoryId)
+            )
+            createMp3Launcher.launch(name)
+        }
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -162,14 +156,14 @@ private fun MoodApkRoot(viewModel: MoodApkViewModel) {
 
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
-            containerColor = ForgeBg,
+            containerColor = StudioBg,
             snackbarHost = {
                 SnackbarHost(snackbarHostState) { data ->
                     Snackbar(
                         snackbarData = data,
-                        containerColor = Color(0xFF1A243A),
+                        containerColor = StudioSurfaceElevated,
                         contentColor = Color.White,
-                        actionColor = ForgeCyan
+                        actionColor = StudioTeal
                     )
                 }
             },
@@ -182,33 +176,33 @@ private fun MoodApkRoot(viewModel: MoodApkViewModel) {
                             color = Color.White
                         )
                     },
-                    colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = ForgeBg)
+                    colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = StudioBg)
                 )
             },
             bottomBar = {
                 if (!useRail) {
                     NavigationBar(
-                        containerColor = ForgeSurface,
+                        containerColor = StudioSurface,
                         modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)
                     ) {
-                        BuilderTab.entries.forEach { tab ->
+                        AppTab.entries.forEach { tab ->
                             val selected = tab == currentTab
                             NavigationBarItem(
                                 selected = selected,
                                 onClick = { currentTab = tab },
                                 icon = {
                                     Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        imageVector = tabIcon(tab, selected),
                                         contentDescription = tab.labelAr
                                     )
                                 },
                                 label = { Text(tab.labelAr) },
                                 colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = ForgeEmerald,
-                                    selectedTextColor = ForgeEmerald,
-                                    indicatorColor = ForgeEmeraldSoft,
-                                    unselectedIconColor = ForgeTextSecondary,
-                                    unselectedTextColor = ForgeTextSecondary
+                                    selectedIconColor = StudioEmeraldBright,
+                                    selectedTextColor = StudioEmeraldBright,
+                                    indicatorColor = StudioEmeraldSoft,
+                                    unselectedIconColor = StudioTextSecondary,
+                                    unselectedTextColor = StudioTextSecondary
                                 ),
                                 modifier = Modifier.testTag("nav_${tab.route}")
                             )
@@ -223,25 +217,25 @@ private fun MoodApkRoot(viewModel: MoodApkViewModel) {
                     .padding(innerPadding)
             ) {
                 if (useRail) {
-                    NavigationRail(containerColor = ForgeSurface) {
-                        BuilderTab.entries.forEach { tab ->
+                    NavigationRail(containerColor = StudioSurface) {
+                        AppTab.entries.forEach { tab ->
                             val selected = tab == currentTab
                             NavigationRailItem(
                                 selected = selected,
                                 onClick = { currentTab = tab },
                                 icon = {
                                     Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        imageVector = tabIcon(tab, selected),
                                         contentDescription = tab.labelAr
                                     )
                                 },
                                 label = { Text(tab.labelAr) },
                                 colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = ForgeEmerald,
-                                    selectedTextColor = ForgeEmerald,
-                                    indicatorColor = ForgeEmeraldSoft,
-                                    unselectedIconColor = ForgeTextSecondary,
-                                    unselectedTextColor = ForgeTextSecondary
+                                    selectedIconColor = StudioEmeraldBright,
+                                    selectedTextColor = StudioEmeraldBright,
+                                    indicatorColor = StudioEmeraldSoft,
+                                    unselectedIconColor = StudioTextSecondary,
+                                    unselectedTextColor = StudioTextSecondary
                                 )
                             )
                         }
@@ -258,88 +252,70 @@ private fun MoodApkRoot(viewModel: MoodApkViewModel) {
                             .widthIn(max = 700.dp)
                     ) {
                         when (currentTab) {
-                            BuilderTab.BUILD -> BuildScreen(
-                                githubConnected = githubConnected,
-                                githubUsername = settings.githubUsername,
-                                inspection = inspection,
-                                isInspecting = isInspecting,
-                                selectedLanguage = selectedLanguage,
-                                appName = appName,
-                                packageName = packageName,
-                                versionName = versionName,
-                                repoName = repoName,
-                                isPrivateRepo = isPrivateRepo,
-                                minSdk = minSdk,
-                                universalAbis = universalAbis,
-                                selectedPermissions = selectedPermissions,
-                                customIconBytes = customIconBytes,
-                                customIconLabel = customIconLabel,
-                                isStartingBuild = isStartingBuild,
-                                onZipPicked = viewModel::onZipSelected,
-                                onPickStarter = viewModel::loadStarter,
-                                onClearProject = viewModel::clearInspection,
-                                onLanguageChange = viewModel::onLanguageChange,
-                                onAppNameChange = viewModel::onAppNameChange,
-                                onPackageNameChange = viewModel::onPackageNameChange,
-                                onVersionNameChange = viewModel::onVersionNameChange,
-                                onRepoNameChange = viewModel::onRepoNameChange,
-                                onPrivateToggle = viewModel::onPrivateToggle,
-                                onMinSdkChange = viewModel::onMinSdkChange,
-                                onUniversalAbisToggle = viewModel::onUniversalAbisToggle,
-                                onTogglePermission = viewModel::togglePermission,
-                                onIconPicked = viewModel::onIconSelected,
-                                onClearIcon = viewModel::clearIcon,
-                                onStartBuild = viewModel::startNewBuild,
-                                onOpenAccount = { currentTab = BuilderTab.ACCOUNT }
-                            )
-
-                            BuilderTab.LIVE -> LiveBuildScreen(
-                                live = live,
-                                onRefresh = viewModel::refreshActiveRunNow,
-                                onRetry = viewModel::retryActiveBuild,
-                                onFetchLogs = viewModel::fetchActiveJobLogs,
-                                onDownloadApk = viewModel::downloadArtifactForActive,
-                                onSaveToDownloads = viewModel::saveApkToDownloads,
-                                onShareApk = { rec ->
-                                    viewModel.buildShareApkIntent(rec)?.let { intent ->
-                                        context.startActivity(Intent.createChooser(intent, "مشاركة ملف APK"))
-                                    }
-                                },
-                                onOpenUrl = ::openSafeUrl,
-                                onStartNewBuildTab = { currentTab = BuilderTab.BUILD }
-                            )
-
-                            BuilderTab.HISTORY -> HistoryScreen(
-                                records = settings.buildHistory,
-                                onMonitor = viewModel::monitorRecord,
-                                onSaveToDownloads = viewModel::saveApkToDownloads,
-                                onShareApk = { rec ->
-                                    viewModel.buildShareApkIntent(rec)?.let { intent ->
-                                        context.startActivity(Intent.createChooser(intent, "مشاركة ملف APK"))
-                                    }
-                                },
-                                onOpenUrl = ::openSafeUrl,
-                                onDelete = viewModel::deleteBuildRecord
-                            )
-
-                            BuilderTab.REPOS -> ReposScreen(
-                                githubConnected = githubConnected,
-                                repos = userRepos,
-                                isLoading = isLoadingRepos,
-                                onRefresh = viewModel::loadUserRepos,
-                                onRebuildRepo = viewModel::rebuildExistingRepo,
-                                onOpenUrl = ::openSafeUrl,
-                                onOpenAccount = { currentTab = BuilderTab.ACCOUNT }
-                            )
-
-                            BuilderTab.ACCOUNT -> AccountScreen(
+                            AppTab.STUDIO -> StudioScreen(
                                 settings = settings,
-                                tokenInput = tokenInput,
-                                isVerifying = isVerifyingToken,
-                                onTokenChange = viewModel::onTokenChange,
-                                onVerifyAndSave = viewModel::verifyAndSaveToken,
-                                onDisconnect = viewModel::disconnectGitHub,
-                                onOpenUrl = ::openSafeUrl
+                                activeSpeaker = activeSpeaker,
+                                availableSpeakers = availableSpeakers,
+                                textInput = textInput,
+                                lastOriginalText = lastOriginalText,
+                                aiState = aiState,
+                                generationStage = generationStage,
+                                generationError = generationError,
+                                latestClip = latestClip,
+                                playback = playback,
+                                onSelectDialect = viewModel::selectDialect,
+                                onSelectCategory = viewModel::selectCategory,
+                                onSelectSpeaker = viewModel::selectSpeaker,
+                                onSelectTone = viewModel::selectTone,
+                                onToggleAutoRewrite = viewModel::setAutoDialectRewrite,
+                                onTextChange = viewModel::onTextChange,
+                                onFillMsaSample = viewModel::fillMsaSample,
+                                onFillSample = viewModel::fillDialectSample,
+                                onClearText = viewModel::clearText,
+                                onRevertOriginal = viewModel::revertToOriginalText,
+                                onRewriteAi = viewModel::rewriteWithAi,
+                                onApplyAi = viewModel::applyAiRewrite,
+                                onDismissAi = viewModel::dismissAiState,
+                                onGenerateMp3 = viewModel::generateSpeechMp3,
+                                onDismissGenerationError = viewModel::dismissGenerationError,
+                                onSpeedChange = viewModel::updateSpeed,
+                                onPitchChange = viewModel::updatePitch,
+                                onTogglePlay = viewModel::togglePlayClip,
+                                onSeek = viewModel::seekTo,
+                                onSendTelegram = viewModel::sendToTelegram,
+                                onSaveMp3 = viewModel::saveClipMp3ToChosenFolder,
+                                onPickFolder = { folderPickerLauncher.launch(null) },
+                                onOpenVoicesTab = { currentTab = AppTab.VOICES }
+                            )
+
+                            AppTab.VOICES -> VoicesScreen(
+                                settings = settings,
+                                speakers = speakers,
+                                activeSpeakerId = activeSpeaker.id,
+                                isSyncing = isSyncingVoices,
+                                previewingSpeakerId = previewingSpeakerId,
+                                onSyncNutq = { viewModel.syncNutqVoices(silent = false) },
+                                onSelectSpeaker = {
+                                    viewModel.selectSpeaker(it)
+                                    currentTab = AppTab.STUDIO
+                                },
+                                onPreviewSpeaker = viewModel::previewSpeaker,
+                                onSaveElevenLabs = viewModel::saveAndSyncElevenLabs,
+                                onSaveCustomServer = viewModel::saveCustomServer
+                            )
+
+                            AppTab.LIBRARY -> LibraryScreen(
+                                settings = settings,
+                                playback = playback,
+                                onPickFolder = { folderPickerLauncher.launch(null) },
+                                onTogglePlay = viewModel::togglePlayClip,
+                                onReloadInStudio = {
+                                    viewModel.loadClipIntoStudio(it)
+                                    currentTab = AppTab.STUDIO
+                                },
+                                onSendTelegram = viewModel::sendToTelegram,
+                                onSaveMp3 = viewModel::saveClipMp3ToChosenFolder,
+                                onDelete = viewModel::deleteClip
                             )
                         }
                     }
@@ -347,4 +323,10 @@ private fun MoodApkRoot(viewModel: MoodApkViewModel) {
             }
         }
     }
+}
+
+private fun tabIcon(tab: AppTab, selected: Boolean): ImageVector = when (tab) {
+    AppTab.STUDIO -> if (selected) Icons.Filled.Mic else Icons.Outlined.Mic
+    AppTab.VOICES -> if (selected) Icons.Filled.GraphicEq else Icons.Outlined.GraphicEq
+    AppTab.LIBRARY -> if (selected) Icons.Filled.LibraryMusic else Icons.Outlined.LibraryMusic
 }

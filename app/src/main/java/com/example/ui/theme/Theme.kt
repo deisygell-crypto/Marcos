@@ -4,33 +4,37 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 
-private val ForgeDarkColorScheme = darkColorScheme(
-    primary = ForgeEmerald,
-    onPrimary = ForgeBg,
-    primaryContainer = ForgeEmeraldSoft,
-    onPrimaryContainer = ForgeEmerald,
-    secondary = ForgeCyan,
-    onSecondary = ForgeBg,
-    secondaryContainer = ForgeCyanSoft,
-    onSecondaryContainer = ForgeCyan,
-    tertiary = ForgeViolet,
-    onTertiary = ForgeBg,
-    background = ForgeBg,
-    onBackground = ForgeTextPrimary,
-    surface = ForgeSurface,
-    onSurface = ForgeTextPrimary,
-    surfaceVariant = ForgeSurfaceElevated,
-    onSurfaceVariant = ForgeTextSecondary,
-    outline = ForgeBorder,
-    error = ForgeDanger,
-    onError = ForgeTextPrimary
+private val ArabVoiceDarkScheme = darkColorScheme(
+    primary = StudioEmerald,
+    onPrimary = StudioBg,
+    primaryContainer = StudioEmeraldSoft,
+    onPrimaryContainer = StudioEmeraldBright,
+    secondary = StudioTeal,
+    onSecondary = StudioBg,
+    secondaryContainer = StudioTealSoft,
+    onSecondaryContainer = StudioTeal,
+    tertiary = StudioAmber,
+    onTertiary = StudioBg,
+    tertiaryContainer = StudioAmberSoft,
+    onTertiaryContainer = StudioAmber,
+    background = StudioBg,
+    onBackground = StudioTextPrimary,
+    surface = StudioSurface,
+    onSurface = StudioTextPrimary,
+    surfaceVariant = StudioSurfaceElevated,
+    onSurfaceVariant = StudioTextSecondary,
+    outline = StudioBorder,
+    error = StudioDanger,
+    onError = StudioTextPrimary,
+    errorContainer = StudioDangerSoft,
+    onErrorContainer = StudioDanger
 )
 
 @Composable
-fun MoodApkTheme(content: @Composable () -> Unit) {
+fun ArabVoiceTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = ForgeDarkColorScheme,
-        typography = ForgeTypography,
+        colorScheme = ArabVoiceDarkScheme,
+        typography = StudioTypography,
         content = content
     )
 }

@@ -8,65 +8,84 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
-val ForgeDisplayFamily = FontFamily(Font(R.font.cairo, FontWeight.Bold))
-val ForgeBodyFamily = FontFamily(Font(R.font.ibm_plex_sans_arabic, FontWeight.Normal))
-val ForgeMonoFamily = FontFamily(Font(R.font.jetbrains_mono, FontWeight.Normal))
+val CairoFont = FontFamily(
+    Font(R.font.cairo, FontWeight.Normal),
+    Font(R.font.cairo, FontWeight.Medium),
+    Font(R.font.cairo, FontWeight.SemiBold),
+    Font(R.font.cairo, FontWeight.Bold)
+)
 
-val ForgeTypography = Typography(
-    titleLarge = TextStyle(
-        fontFamily = ForgeDisplayFamily,
+val IbmArabicFont = FontFamily(
+    Font(R.font.ibm_plex_sans_arabic, FontWeight.Normal),
+    Font(R.font.ibm_plex_sans_arabic, FontWeight.Medium),
+    Font(R.font.ibm_plex_sans_arabic, FontWeight.SemiBold),
+    Font(R.font.ibm_plex_sans_arabic, FontWeight.Bold)
+)
+
+val MonoFont = FontFamily(
+    Font(R.font.jetbrains_mono, FontWeight.Normal),
+    Font(R.font.jetbrains_mono, FontWeight.Medium)
+)
+
+val StudioTypography = Typography(
+    headlineSmall = TextStyle(
+        fontFamily = CairoFont,
         fontWeight = FontWeight.Bold,
-        fontSize = 20.sp,
-        lineHeight = 28.sp,
-        color = ForgeTextPrimary
+        fontSize = 22.sp,
+        lineHeight = 30.sp
+    ),
+    titleLarge = TextStyle(
+        fontFamily = CairoFont,
+        fontWeight = FontWeight.Bold,
+        fontSize = 19.sp,
+        lineHeight = 26.sp
     ),
     titleMedium = TextStyle(
-        fontFamily = ForgeDisplayFamily,
-        fontWeight = FontWeight.Bold,
+        fontFamily = CairoFont,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
-        lineHeight = 22.sp,
-        color = ForgeTextPrimary
+        lineHeight = 24.sp
     ),
     titleSmall = TextStyle(
-        fontFamily = ForgeDisplayFamily,
+        fontFamily = CairoFont,
         fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
-        lineHeight = 20.sp,
-        color = ForgeTextPrimary
+        lineHeight = 20.sp
+    ),
+    bodyLarge = TextStyle(
+        fontFamily = IbmArabicFont,
+        fontWeight = FontWeight.Normal,
+        fontSize = 15.sp,
+        lineHeight = 23.sp
     ),
     bodyMedium = TextStyle(
-        fontFamily = ForgeBodyFamily,
+        fontFamily = IbmArabicFont,
         fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
-        lineHeight = 21.sp,
-        color = ForgeTextPrimary
+        fontSize = 13.5.sp,
+        lineHeight = 20.sp
     ),
     bodySmall = TextStyle(
-        fontFamily = ForgeBodyFamily,
+        fontFamily = IbmArabicFont,
         fontWeight = FontWeight.Normal,
-        fontSize = 12.5.sp,
-        lineHeight = 18.sp,
-        color = ForgeTextSecondary
+        fontSize = 12.sp,
+        lineHeight = 17.sp
     ),
     labelLarge = TextStyle(
-        fontFamily = ForgeDisplayFamily,
+        fontFamily = CairoFont,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
-        color = ForgeTextPrimary
+        fontSize = 14.sp,
+        lineHeight = 20.sp
     ),
     labelMedium = TextStyle(
-        fontFamily = ForgeBodyFamily,
+        fontFamily = CairoFont,
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
-        lineHeight = 16.sp,
-        color = ForgeTextSecondary
+        lineHeight = 16.sp
     ),
     labelSmall = TextStyle(
-        fontFamily = ForgeBodyFamily,
-        fontWeight = FontWeight.Normal,
+        fontFamily = IbmArabicFont,
+        fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
-        lineHeight = 14.sp,
-        color = ForgeTextSecondary
+        lineHeight = 15.sp
     )
 )

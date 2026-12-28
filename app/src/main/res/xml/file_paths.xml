@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
-    <files-path name="built_apks" path="built_apks/" />
-    <cache-path name="temp_zips" path="temp_zips/" />
+    <files-path name="voice_clips" path="voice_clips/" />
+    <cache-path name="voice_cache" path="voice_cache/" />
 </paths>

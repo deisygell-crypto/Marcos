@@ -1,6 +1,6 @@
 {
-  "name": "صانع تطبيقات",
-  "description": "صانع تطبيقات (Mood APK): حوّل مشاريعك البرمجية (Web HTML/CSS/JS، Python Kivy/Flet، Flutter، React Native/Expo، Kotlin/Java Gradle) إلى ملفات APK جاهزة عبر GitHub Actions المجاني مع إنشاء مستودع خاص لكل مشروع وتخصيص الاسم والحزمة والأيقونة وفحص الأخطاء بالعربية.",
+  "name": "مغير صوت",
+  "description": "مغير صوت: استوديو تحويل النص (من الفصحى أو أي لهجة) إلى صوت عصبي واقعي باللهجات العربية السبع (مصر، العراق، السعودية، الجزائر، المغرب، الكويت، سوريا) مع اختيار النوع (بنت، رجل، طفل، طفلة) والأسلوب (عادي، ودود، حماسي، هادئ، رسمي)، إرسال مباشر لتليجرام وحفظ MP3 في مجلدك.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
