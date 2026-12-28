@@ -14,7 +14,7 @@ android {
   compileSdk { version = release(37) { minorApiLevel = 0 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.moodvoice.vnkptq"
+    applicationId = "com.aistudio.moodapk.xrkdpt"
     minSdk = 24
     targetSdk = 37
     versionCode = 1

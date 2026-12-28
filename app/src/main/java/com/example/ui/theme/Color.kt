@@ -2,25 +2,25 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val VoiceStudioBg = Color(0xFF0A0D18)
-val VoiceSurface = Color(0xFF141929)
-val VoiceSurfaceElevated = Color(0xFF1C2338)
-val VoiceBorder = Color(0xFF283250)
+val ForgeBg = Color(0xFF080C15)
+val ForgeSurface = Color(0xFF111726)
+val ForgeSurfaceElevated = Color(0xFF182136)
+val ForgeBorder = Color(0xFF232F4B)
 
-val VoiceRose = Color(0xFFFF4D8D)
-val VoiceRoseSoft = Color(0x28FF4D8D)
+val ForgeEmerald = Color(0xFF10B981)
+val ForgeEmeraldSoft = Color(0x2810B981)
 
-val VoiceCyan = Color(0xFF38BDF8)
-val VoiceCyanSoft = Color(0x2838BDF8)
+val ForgeCyan = Color(0xFF38BDF8)
+val ForgeCyanSoft = Color(0x2638BDF8)
 
-val VoiceEmerald = Color(0xFF22C55E)
-val VoiceEmeraldSoft = Color(0x2822C55E)
+val ForgeAmber = Color(0xFFF59E0B)
+val ForgeAmberSoft = Color(0x26F59E0B)
 
-val VoiceGold = Color(0xFFF5B942)
-val VoiceGoldSoft = Color(0x28F5B942)
+val ForgeViolet = Color(0xFF8B5CF6)
+val ForgeVioletSoft = Color(0x268B5CF6)
 
-val VoiceViolet = Color(0xFFA78BFA)
-val VoiceDanger = Color(0xFFFB7185)
+val ForgeDanger = Color(0xFFEF4444)
+val ForgeDangerSoft = Color(0x26EF4444)
 
-val VoiceTextPrimary = Color(0xFFF8FAFC)
-val VoiceTextSecondary = Color(0xFF94A3B8)
+val ForgeTextPrimary = Color(0xFFF8FAFC)
+val ForgeTextSecondary = Color(0xFF94A3B8)

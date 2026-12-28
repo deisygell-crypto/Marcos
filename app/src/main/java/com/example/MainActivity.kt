@@ -1,16 +1,12 @@
 package com.example
 
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,15 +19,15 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.RecordVoiceOver
-import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material.icons.filled.Android
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.FolderCopy
+import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material.icons.outlined.LibraryMusic
-import androidx.compose.material.icons.outlined.RecordVoiceOver
-import androidx.compose.material.icons.outlined.SmartToy
+import androidx.compose.material.icons.outlined.Android
+import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.FolderCopy
+import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -66,47 +62,45 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.moodvoice.model.ArabicVoiceCatalog
-import com.example.moodvoice.ui.MoodVoiceViewModel
-import com.example.moodvoice.ui.screens.BotControlScreen
-import com.example.moodvoice.ui.screens.CustomPacksScreen
-import com.example.moodvoice.ui.screens.LogsAndGuideScreen
-import com.example.moodvoice.ui.screens.StudioTestScreen
-import com.example.moodvoice.ui.screens.VoicesCatalogScreen
-import com.example.ui.theme.MoodVoiceTheme
-import com.example.ui.theme.VoiceCyan
-import com.example.ui.theme.VoiceRose
-import com.example.ui.theme.VoiceRoseSoft
-import com.example.ui.theme.VoiceStudioBg
-import com.example.ui.theme.VoiceSurface
-import com.example.ui.theme.VoiceTextSecondary
+import com.example.moodapk.ui.MoodApkViewModel
+import com.example.moodapk.ui.screens.AccountScreen
+import com.example.moodapk.ui.screens.BuildScreen
+import com.example.moodapk.ui.screens.HistoryScreen
+import com.example.moodapk.ui.screens.LiveBuildScreen
+import com.example.moodapk.ui.screens.ReposScreen
+import com.example.ui.theme.ForgeBg
+import com.example.ui.theme.ForgeCyan
+import com.example.ui.theme.ForgeEmerald
+import com.example.ui.theme.ForgeEmeraldSoft
+import com.example.ui.theme.ForgeSurface
+import com.example.ui.theme.ForgeTextSecondary
+import com.example.ui.theme.MoodApkTheme
 
-enum class VoiceTab(
+enum class BuilderTab(
     val route: String,
     val labelAr: String,
     val titleAr: String,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
 ) {
-    BOT("bot", "البوت", "مغير الاصوات • بوت تليجرام", Icons.Filled.SmartToy, Icons.Outlined.SmartToy),
-    VOICES("voices", "الأصوات", "حزمة أصوات البنات العربية", Icons.Filled.RecordVoiceOver, Icons.Outlined.RecordVoiceOver),
-    PACKS("packs", "الحزم", "حزم الأصوات المخصّصة", Icons.Filled.LibraryMusic, Icons.Outlined.LibraryMusic),
-    STUDIO("studio", "التجربة", "استوديو تحويل النص لصوت", Icons.Filled.GraphicEq, Icons.Outlined.GraphicEq),
-    LOGS("logs", "السجل", "السجل المباشر والدليل", Icons.Filled.Terminal, Icons.Outlined.Terminal)
+    BUILD("build", "بناء", "صانع تطبيقات • بناء APK", Icons.Filled.Build, Icons.Outlined.Build),
+    LIVE("live", "المباشر", "متابعة البناء على GitHub", Icons.Filled.Terminal, Icons.Outlined.Terminal),
+    HISTORY("history", "التطبيقات", "ملفات APK والمشاريع", Icons.Filled.Android, Icons.Outlined.Android),
+    REPOS("repos", "المستودعات", "مستودعات GitHub", Icons.Filled.FolderCopy, Icons.Outlined.FolderCopy),
+    ACCOUNT("account", "الحساب", "حساب GitHub والإعدادات", Icons.Filled.ManageAccounts, Icons.Outlined.ManageAccounts)
 }
 
 class MainActivity : ComponentActivity() {
-    private val viewModel: MoodVoiceViewModel by viewModels()
+    private val viewModel: MoodApkViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                MoodVoiceTheme {
-                    MoodVoiceRoot(viewModel = viewModel)
+                MoodApkTheme {
+                    MoodApkRoot(viewModel = viewModel)
                 }
             }
         }
@@ -115,56 +109,52 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MoodVoiceRoot(viewModel: MoodVoiceViewModel) {
+private fun MoodApkRoot(viewModel: MoodApkViewModel) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
-    var currentTab by rememberSaveable { mutableStateOf(VoiceTab.BOT) }
+    var currentTab by rememberSaveable { mutableStateOf(BuilderTab.BUILD) }
 
     val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val runtime by viewModel.runtime.collectAsStateWithLifecycle()
     val tokenInput by viewModel.tokenInput.collectAsStateWithLifecycle()
-    val elevenKeyInput by viewModel.elevenKeyInput.collectAsStateWithLifecycle()
-    val isFetchingEleven by viewModel.isFetchingEleven.collectAsStateWithLifecycle()
-    val isSyncingNutq by viewModel.isSyncingNutq.collectAsStateWithLifecycle()
-    val isImportingPack by viewModel.isImportingPack.collectAsStateWithLifecycle()
-    val cloningSampleId by viewModel.cloningSampleId.collectAsStateWithLifecycle()
-    val isVerifying by viewModel.isVerifying.collectAsStateWithLifecycle()
-    val selectedDialect by viewModel.selectedDialectFilter.collectAsStateWithLifecycle()
-    val voiceSearchQuery by viewModel.voiceSearchQuery.collectAsStateWithLifecycle()
-    val previewingVoiceId by viewModel.previewingVoiceId.collectAsStateWithLifecycle()
-    val playingClipId by viewModel.playingClipId.collectAsStateWithLifecycle()
-    val loadingVoiceId by viewModel.loadingVoiceId.collectAsStateWithLifecycle()
-    val lastPreviewEngine by viewModel.lastPreviewEngine.collectAsStateWithLifecycle()
-    val nutqQuota by viewModel.nutqQuota.collectAsStateWithLifecycle()
-    val speedPercent by viewModel.speedPercent.collectAsStateWithLifecycle()
-    val pitchHz by viewModel.pitchHz.collectAsStateWithLifecycle()
-    val studioText by viewModel.studioText.collectAsStateWithLifecycle()
-    val isGeneratingStudio by viewModel.isGeneratingStudio.collectAsStateWithLifecycle()
-    val lastStudioFile by viewModel.lastStudioFile.collectAsStateWithLifecycle()
-    val lastStudioEngine by viewModel.lastStudioEngine.collectAsStateWithLifecycle()
-    val isPlayingStudio by viewModel.isPlayingStudio.collectAsStateWithLifecycle()
+    val isVerifyingToken by viewModel.isVerifyingToken.collectAsStateWithLifecycle()
+    val userRepos by viewModel.userRepos.collectAsStateWithLifecycle()
+    val isLoadingRepos by viewModel.isLoadingRepos.collectAsStateWithLifecycle()
 
-    val customServerVoices = remember(settings.customServer) { settings.customServer.parsedVoices() }
+    val inspection by viewModel.inspection.collectAsStateWithLifecycle()
+    val isInspecting by viewModel.isInspecting.collectAsStateWithLifecycle()
+    val selectedLanguage by viewModel.selectedLanguage.collectAsStateWithLifecycle()
+    val appName by viewModel.appName.collectAsStateWithLifecycle()
+    val packageName by viewModel.packageName.collectAsStateWithLifecycle()
+    val versionName by viewModel.versionName.collectAsStateWithLifecycle()
+    val repoName by viewModel.repoName.collectAsStateWithLifecycle()
+    val isPrivateRepo by viewModel.isPrivateRepo.collectAsStateWithLifecycle()
+    val minSdk by viewModel.minSdk.collectAsStateWithLifecycle()
+    val universalAbis by viewModel.universalAbis.collectAsStateWithLifecycle()
+    val selectedPermissions by viewModel.selectedPermissions.collectAsStateWithLifecycle()
+    val customIconBytes by viewModel.customIconBytes.collectAsStateWithLifecycle()
+    val customIconLabel by viewModel.customIconLabel.collectAsStateWithLifecycle()
+    val isStartingBuild by viewModel.isStartingBuild.collectAsStateWithLifecycle()
+    val live by viewModel.live.collectAsStateWithLifecycle()
 
-    fun hasNotifPermission(): Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-    } else true
+    val githubConnected = settings.githubToken.isNotBlank() && settings.githubUsername.isNotBlank()
 
-    var notifGranted by remember { mutableStateOf(hasNotifPermission()) }
-    val notifLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        notifGranted = granted
+    fun openSafeUrl(rawUrl: String) {
+        val uri = runCatching { Uri.parse(rawUrl.trim()) }.getOrNull() ?: return
+        val scheme = uri.scheme?.lowercase()
+        if (scheme == "https" || scheme == "http") {
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+        }
     }
 
-    BackHandler(enabled = currentTab != VoiceTab.BOT) {
-        currentTab = VoiceTab.BOT
+    BackHandler(enabled = currentTab != BuilderTab.BUILD) {
+        currentTab = BuilderTab.BUILD
     }
 
     LaunchedEffect(Unit) {
-        viewModel.snackbar.collect { msg ->
-            snackbarHostState.showSnackbar(msg)
-        }
+        viewModel.snackbar.collect { msg -> snackbarHostState.showSnackbar(msg) }
+    }
+    LaunchedEffect(Unit) {
+        viewModel.openLiveTabEvent.collect { currentTab = BuilderTab.LIVE }
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -172,14 +162,14 @@ private fun MoodVoiceRoot(viewModel: MoodVoiceViewModel) {
 
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
-            containerColor = VoiceStudioBg,
+            containerColor = ForgeBg,
             snackbarHost = {
                 SnackbarHost(snackbarHostState) { data ->
                     Snackbar(
                         snackbarData = data,
-                        containerColor = Color(0xFF1F2740),
+                        containerColor = Color(0xFF1A243A),
                         contentColor = Color.White,
-                        actionColor = VoiceCyan
+                        actionColor = ForgeCyan
                     )
                 }
             },
@@ -192,18 +182,16 @@ private fun MoodVoiceRoot(viewModel: MoodVoiceViewModel) {
                             color = Color.White
                         )
                     },
-                    colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-                        containerColor = VoiceStudioBg
-                    )
+                    colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = ForgeBg)
                 )
             },
             bottomBar = {
                 if (!useRail) {
                     NavigationBar(
-                        containerColor = VoiceSurface,
+                        containerColor = ForgeSurface,
                         modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)
                     ) {
-                        VoiceTab.entries.forEach { tab ->
+                        BuilderTab.entries.forEach { tab ->
                             val selected = tab == currentTab
                             NavigationBarItem(
                                 selected = selected,
@@ -216,11 +204,11 @@ private fun MoodVoiceRoot(viewModel: MoodVoiceViewModel) {
                                 },
                                 label = { Text(tab.labelAr) },
                                 colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = VoiceRose,
-                                    selectedTextColor = VoiceRose,
-                                    indicatorColor = VoiceRoseSoft,
-                                    unselectedIconColor = VoiceTextSecondary,
-                                    unselectedTextColor = VoiceTextSecondary
+                                    selectedIconColor = ForgeEmerald,
+                                    selectedTextColor = ForgeEmerald,
+                                    indicatorColor = ForgeEmeraldSoft,
+                                    unselectedIconColor = ForgeTextSecondary,
+                                    unselectedTextColor = ForgeTextSecondary
                                 ),
                                 modifier = Modifier.testTag("nav_${tab.route}")
                             )
@@ -235,8 +223,8 @@ private fun MoodVoiceRoot(viewModel: MoodVoiceViewModel) {
                     .padding(innerPadding)
             ) {
                 if (useRail) {
-                    NavigationRail(containerColor = VoiceSurface) {
-                        VoiceTab.entries.forEach { tab ->
+                    NavigationRail(containerColor = ForgeSurface) {
+                        BuilderTab.entries.forEach { tab ->
                             val selected = tab == currentTab
                             NavigationRailItem(
                                 selected = selected,
@@ -249,11 +237,11 @@ private fun MoodVoiceRoot(viewModel: MoodVoiceViewModel) {
                                 },
                                 label = { Text(tab.labelAr) },
                                 colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = VoiceRose,
-                                    selectedTextColor = VoiceRose,
-                                    indicatorColor = VoiceRoseSoft,
-                                    unselectedIconColor = VoiceTextSecondary,
-                                    unselectedTextColor = VoiceTextSecondary
+                                    selectedIconColor = ForgeEmerald,
+                                    selectedTextColor = ForgeEmerald,
+                                    indicatorColor = ForgeEmeraldSoft,
+                                    unselectedIconColor = ForgeTextSecondary,
+                                    unselectedTextColor = ForgeTextSecondary
                                 )
                             )
                         }
@@ -267,118 +255,91 @@ private fun MoodVoiceRoot(viewModel: MoodVoiceViewModel) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .widthIn(max = 680.dp)
+                            .widthIn(max = 700.dp)
                     ) {
                         when (currentTab) {
-                            VoiceTab.BOT -> BotControlScreen(
+                            BuilderTab.BUILD -> BuildScreen(
+                                githubConnected = githubConnected,
+                                githubUsername = settings.githubUsername,
+                                inspection = inspection,
+                                isInspecting = isInspecting,
+                                selectedLanguage = selectedLanguage,
+                                appName = appName,
+                                packageName = packageName,
+                                versionName = versionName,
+                                repoName = repoName,
+                                isPrivateRepo = isPrivateRepo,
+                                minSdk = minSdk,
+                                universalAbis = universalAbis,
+                                selectedPermissions = selectedPermissions,
+                                customIconBytes = customIconBytes,
+                                customIconLabel = customIconLabel,
+                                isStartingBuild = isStartingBuild,
+                                onZipPicked = viewModel::onZipSelected,
+                                onPickStarter = viewModel::loadStarter,
+                                onClearProject = viewModel::clearInspection,
+                                onLanguageChange = viewModel::onLanguageChange,
+                                onAppNameChange = viewModel::onAppNameChange,
+                                onPackageNameChange = viewModel::onPackageNameChange,
+                                onVersionNameChange = viewModel::onVersionNameChange,
+                                onRepoNameChange = viewModel::onRepoNameChange,
+                                onPrivateToggle = viewModel::onPrivateToggle,
+                                onMinSdkChange = viewModel::onMinSdkChange,
+                                onUniversalAbisToggle = viewModel::onUniversalAbisToggle,
+                                onTogglePermission = viewModel::togglePermission,
+                                onIconPicked = viewModel::onIconSelected,
+                                onClearIcon = viewModel::clearIcon,
+                                onStartBuild = viewModel::startNewBuild,
+                                onOpenAccount = { currentTab = BuilderTab.ACCOUNT }
+                            )
+
+                            BuilderTab.LIVE -> LiveBuildScreen(
+                                live = live,
+                                onRefresh = viewModel::refreshActiveRunNow,
+                                onRetry = viewModel::retryActiveBuild,
+                                onFetchLogs = viewModel::fetchActiveJobLogs,
+                                onDownloadApk = viewModel::downloadArtifactForActive,
+                                onSaveToDownloads = viewModel::saveApkToDownloads,
+                                onShareApk = { rec ->
+                                    viewModel.buildShareApkIntent(rec)?.let { intent ->
+                                        context.startActivity(Intent.createChooser(intent, "مشاركة ملف APK"))
+                                    }
+                                },
+                                onOpenUrl = ::openSafeUrl,
+                                onStartNewBuildTab = { currentTab = BuilderTab.BUILD }
+                            )
+
+                            BuilderTab.HISTORY -> HistoryScreen(
+                                records = settings.buildHistory,
+                                onMonitor = viewModel::monitorRecord,
+                                onSaveToDownloads = viewModel::saveApkToDownloads,
+                                onShareApk = { rec ->
+                                    viewModel.buildShareApkIntent(rec)?.let { intent ->
+                                        context.startActivity(Intent.createChooser(intent, "مشاركة ملف APK"))
+                                    }
+                                },
+                                onOpenUrl = ::openSafeUrl,
+                                onDelete = viewModel::deleteBuildRecord
+                            )
+
+                            BuilderTab.REPOS -> ReposScreen(
+                                githubConnected = githubConnected,
+                                repos = userRepos,
+                                isLoading = isLoadingRepos,
+                                onRefresh = viewModel::loadUserRepos,
+                                onRebuildRepo = viewModel::rebuildExistingRepo,
+                                onOpenUrl = ::openSafeUrl,
+                                onOpenAccount = { currentTab = BuilderTab.ACCOUNT }
+                            )
+
+                            BuilderTab.ACCOUNT -> AccountScreen(
                                 settings = settings,
-                                runtime = runtime,
                                 tokenInput = tokenInput,
-                                isVerifying = isVerifying,
-                                notifPermissionGranted = notifGranted,
+                                isVerifying = isVerifyingToken,
                                 onTokenChange = viewModel::onTokenChange,
-                                onVerifyToken = viewModel::verifyToken,
-                                onStartBot = {
-                                    if (!notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                        notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                    }
-                                    viewModel.startBot()
-                                },
-                                onStopBot = viewModel::stopBot,
-                                onRequestNotifPermission = {
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                        notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                    }
-                                },
-                                onOpenVoices = { currentTab = VoiceTab.VOICES },
-                                onOpenPacks = { currentTab = VoiceTab.PACKS }
-                            )
-
-                            VoiceTab.VOICES -> VoicesCatalogScreen(
-                                elevenVoices = settings.elevenVoices,
-                                customServerVoices = customServerVoices,
-                                syncedNutqVoices = settings.syncedNutqVoices,
-                                isSyncingNutq = isSyncingNutq,
-                                elevenKeyInput = elevenKeyInput,
-                                isFetchingEleven = isFetchingEleven,
-                                elevenConnected = settings.elevenLabsApiKey.isNotBlank() && settings.elevenVoices.isNotEmpty(),
-                                selectedDialect = selectedDialect,
-                                searchQuery = voiceSearchQuery,
-                                defaultVoiceId = settings.defaultVoiceId,
-                                previewingVoiceId = previewingVoiceId,
-                                loadingVoiceId = loadingVoiceId,
-                                lastPreviewEngine = lastPreviewEngine,
-                                nutqQuotaText = nutqQuota?.let { "الحصة المجانية المتبقية الآن: ${it.remaining} من ${it.limit} مقطع كل ساعتين" }.orEmpty(),
-                                onSyncNutqVoices = viewModel::syncNutqVoices,
-                                onElevenKeyChange = viewModel::onElevenKeyChange,
-                                onConnectEleven = viewModel::connectElevenLabs,
-                                onDisconnectEleven = viewModel::disconnectElevenLabs,
-                                onSelectDialect = viewModel::setDialectFilter,
-                                onSearchChange = viewModel::onVoiceSearchChange,
-                                onSelectDefault = viewModel::selectDefaultVoice,
-                                onPreviewVoice = viewModel::previewVoice
-                            )
-
-                            VoiceTab.PACKS -> CustomPacksScreen(
-                                packs = settings.customPacks,
-                                voiceSamples = settings.voiceSamples,
-                                customServer = settings.customServer,
-                                elevenConnected = settings.elevenLabsApiKey.isNotBlank(),
-                                isImporting = isImportingPack,
-                                cloningSampleId = cloningSampleId,
-                                playingClipId = playingClipId,
-                                onCreatePack = viewModel::createCustomPack,
-                                onDeletePack = viewModel::deleteCustomPack,
-                                onImportClips = viewModel::importAudioClipsToPack,
-                                onRenameClip = viewModel::renameClip,
-                                onDeleteClip = viewModel::deleteClip,
-                                onTogglePlayClip = viewModel::togglePlayCustomClip,
-                                onShareClip = { clip ->
-                                    viewModel.shareCustomClip(clip)?.let { shareIntent ->
-                                        context.startActivity(Intent.createChooser(shareIntent, "مشاركة المقطع الصوتي"))
-                                    }
-                                },
-                                onImportVoiceSample = viewModel::importVoiceSample,
-                                onCloneVoiceSample = viewModel::cloneVoiceSample,
-                                onUseClonedVoice = viewModel::useClonedVoice,
-                                onTogglePlaySample = viewModel::togglePlayVoiceSample,
-                                onDeleteSample = viewModel::deleteVoiceSample,
-                                onSaveCustomServer = viewModel::saveCustomServer
-                            )
-
-                            VoiceTab.STUDIO -> StudioTestScreen(
-                                activeVoice = ArabicVoiceCatalog.findVoice(
-                                    id = settings.defaultVoiceId,
-                                    elevenVoices = settings.elevenVoices,
-                                    customServerVoices = customServerVoices,
-                                    syncedNutqVoices = settings.syncedNutqVoices
-                                ),
-                                elevenVoices = settings.elevenVoices,
-                                customServerVoices = customServerVoices,
-                                syncedNutqVoices = settings.syncedNutqVoices,
-                                studioText = studioText,
-                                isGenerating = isGeneratingStudio,
-                                hasGeneratedFile = lastStudioFile != null,
-                                lastEngineLabel = lastStudioEngine,
-                                isPlaying = isPlayingStudio,
-                                speedPercent = speedPercent,
-                                pitchHz = pitchHz,
-                                onSpeedChange = viewModel::onSpeedChange,
-                                onPitchChange = viewModel::onPitchChange,
-                                onTextChange = viewModel::onStudioTextChange,
-                                onSelectVoice = viewModel::selectDefaultVoice,
-                                onGenerateClick = viewModel::generateStudioVoice,
-                                onTogglePlay = viewModel::togglePlayLastStudio,
-                                onShareAudio = {
-                                    viewModel.shareLastStudioAudio()?.let { shareIntent ->
-                                        context.startActivity(Intent.createChooser(shareIntent, "مشاركة البصمة الصوتية"))
-                                    }
-                                }
-                            )
-
-                            VoiceTab.LOGS -> LogsAndGuideScreen(
-                                logs = runtime.logs,
-                                onClearLogs = viewModel::clearLogs
+                                onVerifyAndSave = viewModel::verifyAndSaveToken,
+                                onDisconnect = viewModel::disconnectGitHub,
+                                onOpenUrl = ::openSafeUrl
                             )
                         }
                     }

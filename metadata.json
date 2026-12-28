@@ -1,6 +1,6 @@
 {
-  "name": "مغير الاصوات",
-  "description": "مغير الاصوات (Mood Voice): تطبيق وبوت تليجرام يحوّل النصوص إلى بصمات صوتية جاهزة (OGG/Opus) بحزمة ضخمة من أصوات البنات العربية عبر 17 لهجة (مصرية، جزائرية، سورية، سعودية، لبنانية، عراقية، مغاربية والمزيد) مع عمل مستمر في الخلفية واستوديو معاينة ومشاركة فورية.",
+  "name": "صانع تطبيقات",
+  "description": "صانع تطبيقات (Mood APK): حوّل مشاريعك البرمجية (Web HTML/CSS/JS، Python Kivy/Flet، Flutter، React Native/Expo، Kotlin/Java Gradle) إلى ملفات APK جاهزة عبر GitHub Actions المجاني مع إنشاء مستودع خاص لكل مشروع وتخصيص الاسم والحزمة والأيقونة وفحص الأخطاء بالعربية.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
