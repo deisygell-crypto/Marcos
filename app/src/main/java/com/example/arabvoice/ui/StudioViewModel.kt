@@ -346,11 +346,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             } catch (e: Exception) {
                 Log.e(TAG, "AI dialect rewrite failed", e)
                 val msg = e.localizedMessage.orEmpty()
-                val friendly = if (msg.contains("FirebaseApp", ignoreCase = true) || msg.contains("not initialized", ignoreCase = true)) {
-                    "ميزة إعادة الصياغة الذكية تحتاج ربط ملف google-services.json في إعدادات GitHub. يمكنك توليد الصوت مباشرة بالنص كما هو."
-                } else {
-                    msg.ifBlank { "تعذّرت الصياغة بالذكاء الاصطناعي. تحقق من الإنترنت وحاول مجدداً." }
-                }
+                val friendly = formatAiError(
+                    rawMessage = msg,
+                    isSynthesis = false,
+                    fallback = "تعذّرت الصياغة بالذكاء الاصطناعي. تحقق من الإنترنت وحاول مجدداً."
+                )
                 _aiState.value = AiRewriteState.Error(friendly)
             }
         }
@@ -451,14 +451,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         Log.e(TAG, "Auto dialect rewrite failed before synthesis", e)
                         _aiState.value = AiRewriteState.Idle
                         val msg = e.localizedMessage.orEmpty()
-                        _generationError.value = if (
-                            msg.contains("FirebaseApp", ignoreCase = true) ||
-                            msg.contains("not initialized", ignoreCase = true)
-                        ) {
-                            "إعادة الصياغة التلقائية غير مفعّلة لغياب ملف google-services.json. جرّب التوليد بالنص كما هو عبر محرك MP3 المباشر."
-                        } else {
-                            "تعذّر ترتيب الكلام باللهجة تلقائياً: ${msg.ifBlank { "خطأ في الاتصال" }}. يمكنك إعادة المحاولة أو التوليد بالنص كما هو."
-                        }
+                        _generationError.value = formatAiError(
+                            rawMessage = msg,
+                            isSynthesis = false,
+                            fallback = "تعذّر ترتيب الكلام باللهجة تلقائياً. يمكنك إعادة المحاولة أو التوليد بالنص كما هو."
+                        )
                         return@launch
                     }
 
@@ -516,11 +513,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             } catch (e: Exception) {
                 Log.e(TAG, "Speech synthesis failed", e)
                 val msg = e.localizedMessage.orEmpty()
-                _generationError.value = if (
-                    speaker.engine == VoiceEngine.GEMINI_STUDIO &&
-                    (msg.contains("FirebaseApp", ignoreCase = true) || msg.contains("not initialized", ignoreCase = true))
-                ) {
-                    "محرك ستوديو بشري (Gemini AI) يحتاج ملف google-services.json في نسخة GitHub. بدّل إلى «MP3 مباشر (نطق)» بالأعلى للعمل فوراً."
+                _generationError.value = if (speaker.engine == VoiceEngine.GEMINI_STUDIO) {
+                    formatAiError(
+                        rawMessage = msg,
+                        isSynthesis = true,
+                        fallback = "حدث خطأ أثناء توليد صوت ستوديو بشري."
+                    )
                 } else {
                     msg.ifBlank { "حدث خطأ أثناء توليد الصوت" }
                 }
@@ -866,6 +864,32 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 if (!playing) break
                 delay(150L)
             }
+        }
+    }
+
+    private fun formatAiError(
+        rawMessage: String,
+        isSynthesis: Boolean,
+        fallback: String
+    ): String {
+        val lower = rawMessage.lowercase()
+        return when {
+            "app check" in lower -> {
+                if (isSynthesis) {
+                    "تعذّر التحقق من أمان الجهاز (Firebase App Check). تأكد من تحديث التطبيق لأحدث نسخة ومن وجود خدمات Google Play واتصال الإنترنت بدون VPN، أو بدّل إلى «MP3 مباشر» مؤقتاً. ($rawMessage)"
+                } else {
+                    "تعذّر التحقق من أمان الجهاز (Firebase App Check). تأكد من تثبيت أحدث نسخة من التطبيق وإيقاف VPN مؤقتاً ثم أعد المحاولة، أو اضغط «توليد بالنص كما هو». ($rawMessage)"
+                }
+            }
+            "firebaseapp" in lower || "not initialized" in lower -> {
+                if (isSynthesis) {
+                    "محرك ستوديو بشري (Gemini AI) يحتاج ملف google-services.json في نسخة GitHub. بدّل إلى «MP3 مباشر (نطق)» بالأعلى للعمل فوراً."
+                } else {
+                    "ميزة إعادة الصياغة الذكية تحتاج ربط ملف google-services.json في إعدادات GitHub. يمكنك توليد الصوت مباشرة بالنص كما هو."
+                }
+            }
+            rawMessage.isNotBlank() -> rawMessage
+            else -> fallback
         }
     }
 
