@@ -232,6 +232,7 @@ class TtsEngineClient {
         }
 
         when (speaker.engine) {
+            VoiceEngine.GEMINI_STUDIO -> throw IllegalStateException("يتم توليد أصوات ستوديو بشري عبر GeminiTtsRepository")
             VoiceEngine.NUTQ -> synthesizeNutqMp3(cleanText, speaker.backendVoiceId, speed, pitch)
             VoiceEngine.ELEVENLABS -> synthesizeElevenLabsMp3(
                 text = cleanText,

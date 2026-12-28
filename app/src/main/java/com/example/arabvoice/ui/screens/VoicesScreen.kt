@@ -86,6 +86,7 @@ fun VoicesScreen(
 ) {
     var filterDialect by rememberSaveable { mutableStateOf<String>("ALL") }
     var filterCategory by rememberSaveable { mutableStateOf<String>("ALL") }
+    var filterEngine by rememberSaveable { mutableStateOf<String>(VoiceEngine.GEMINI_STUDIO.id) }
     var showAdvancedEngines by rememberSaveable { mutableStateOf(false) }
 
     var elKeyInput by remember(settings.elevenLabsApiKey) { mutableStateOf(settings.elevenLabsApiKey) }
@@ -93,7 +94,8 @@ fun VoicesScreen(
     var serverKeyInput by remember(settings.customServerKey) { mutableStateOf(settings.customServerKey) }
 
     val filtered = speakers.filter { sp ->
-        (filterDialect == "ALL" || sp.dialect.id == filterDialect) &&
+        (filterEngine == "ALL" || sp.engine.id == filterEngine) &&
+            (filterDialect == "ALL" || sp.dialect.id == filterDialect) &&
             (filterCategory == "ALL" || sp.category.id == filterCategory)
     }
 
@@ -134,6 +136,44 @@ fun VoicesScreen(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("تحديث")
                 }
+            }
+        }
+
+        // Engine filter row (Studio HD front and center!)
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FilterChip(
+                    selected = filterEngine == VoiceEngine.GEMINI_STUDIO.id,
+                    onClick = { filterEngine = VoiceEngine.GEMINI_STUDIO.id },
+                    label = { Text("ستوديو بشري HD") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = StudioEmeraldSoft,
+                        selectedLabelColor = StudioEmeraldBright
+                    )
+                )
+                FilterChip(
+                    selected = filterEngine == VoiceEngine.NUTQ.id,
+                    onClick = { filterEngine = VoiceEngine.NUTQ.id },
+                    label = { Text("MP3 مباشر") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = StudioTealSoft,
+                        selectedLabelColor = StudioTeal
+                    )
+                )
+                FilterChip(
+                    selected = filterEngine == "ALL",
+                    onClick = { filterEngine = "ALL" },
+                    label = { Text("الكل") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = StudioAmberSoft,
+                        selectedLabelColor = StudioAmber
+                    )
+                )
             }
         }
 

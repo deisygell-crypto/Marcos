@@ -125,8 +125,8 @@ private fun ArabVoiceRoot(viewModel: StudioViewModel) {
         }
     }
 
-    val createMp3Launcher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("audio/mpeg")
+    val createAudioLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("audio/*")
     ) { uri ->
         if (uri != null) {
             viewModel.onCreateDocumentPicked(uri)
@@ -143,11 +143,13 @@ private fun ArabVoiceRoot(viewModel: StudioViewModel) {
 
     LaunchedEffect(Unit) {
         viewModel.requestSaveDocumentFallback.collect { clip ->
+            val ext = AudioStorageAndShare.extensionForMime(clip.mimeType, clip.filePath)
             val name = AudioStorageAndShare.buildSuggestedFileName(
                 ArabDialect.fromId(clip.dialectId),
-                VoiceCategory.fromId(clip.categoryId)
+                VoiceCategory.fromId(clip.categoryId),
+                ext
             )
-            createMp3Launcher.launch(name)
+            createAudioLauncher.launch(name)
         }
     }
 
@@ -267,6 +269,7 @@ private fun ArabVoiceRoot(viewModel: StudioViewModel) {
                                 onSelectCategory = viewModel::selectCategory,
                                 onSelectSpeaker = viewModel::selectSpeaker,
                                 onSelectTone = viewModel::selectTone,
+                                onToggleStudioEngine = viewModel::setPreferStudioAiVoice,
                                 onToggleAutoRewrite = viewModel::setAutoDialectRewrite,
                                 onTextChange = viewModel::onTextChange,
                                 onFillMsaSample = viewModel::fillMsaSample,
@@ -276,14 +279,14 @@ private fun ArabVoiceRoot(viewModel: StudioViewModel) {
                                 onRewriteAi = viewModel::rewriteWithAi,
                                 onApplyAi = viewModel::applyAiRewrite,
                                 onDismissAi = viewModel::dismissAiState,
-                                onGenerateMp3 = viewModel::generateSpeechMp3,
+                                onGenerateMp3 = viewModel::generateSpeech,
                                 onDismissGenerationError = viewModel::dismissGenerationError,
                                 onSpeedChange = viewModel::updateSpeed,
                                 onPitchChange = viewModel::updatePitch,
                                 onTogglePlay = viewModel::togglePlayClip,
                                 onSeek = viewModel::seekTo,
                                 onSendTelegram = viewModel::sendToTelegram,
-                                onSaveMp3 = viewModel::saveClipMp3ToChosenFolder,
+                                onSaveMp3 = viewModel::saveClipToChosenFolder,
                                 onPickFolder = { folderPickerLauncher.launch(null) },
                                 onOpenVoicesTab = { currentTab = AppTab.VOICES }
                             )
@@ -314,7 +317,7 @@ private fun ArabVoiceRoot(viewModel: StudioViewModel) {
                                     currentTab = AppTab.STUDIO
                                 },
                                 onSendTelegram = viewModel::sendToTelegram,
-                                onSaveMp3 = viewModel::saveClipMp3ToChosenFolder,
+                                onSaveMp3 = viewModel::saveClipToChosenFolder,
                                 onDelete = viewModel::deleteClip
                             )
                         }

@@ -12,8 +12,10 @@ import com.example.arabvoice.data.AppSettings
 import com.example.arabvoice.data.ArabDialect
 import com.example.arabvoice.data.AudioStorageAndShare
 import com.example.arabvoice.data.DialectRewriterRepository
+import com.example.arabvoice.data.GeminiTtsRepository
 import com.example.arabvoice.data.GenerationStage
 import com.example.arabvoice.data.PrefsStore
+import com.example.arabvoice.data.SynthesizedAudio
 import com.example.arabvoice.data.ToneStyle
 import com.example.arabvoice.data.TtsEngineClient
 import com.example.arabvoice.data.VoiceCatalog
@@ -51,12 +53,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     private val prefsStore = PrefsStore(application)
     private val ttsClient = TtsEngineClient()
+    private val geminiTts = GeminiTtsRepository()
     private val rewriter = DialectRewriterRepository()
 
     private val _settings = MutableStateFlow(AppSettings())
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
 
-    private val _speakers = MutableStateFlow(VoiceCatalog.defaultNutqSpeakers)
+    private val _speakers = MutableStateFlow(VoiceCatalog.allDefaultSpeakers)
     val speakers: StateFlow<List<VoiceSpeaker>> = _speakers.asStateFlow()
 
     private val _textInput = MutableStateFlow(MSA_SAMPLE_TEXT)
@@ -107,16 +110,19 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 if (!initializedDefaults) {
                     initializedDefaults = true
                     _latestClip.value = loaded.clips.firstOrNull { File(it.filePath).exists() }
-                    if (loaded.selectedSpeakerId.isBlank()) {
-                        val fallbackSpeaker = VoiceCatalog.pickDefaultSpeaker(
+                    val migrated = prefsStore.needsStudioV2Migration()
+                    val existingSpeaker = _speakers.value.firstOrNull { it.id == loaded.selectedSpeakerId }
+                    if (existingSpeaker == null || (migrated && existingSpeaker.engine == VoiceEngine.NUTQ)) {
+                        val defaultSp = VoiceCatalog.pickDefaultSpeaker(
                             _speakers.value,
                             loaded.selectedDialect,
-                            loaded.selectedCategory
+                            loaded.selectedCategory,
+                            preferStudioAi = true
                         )
                         persistSelection(
                             dialect = loaded.selectedDialect,
                             category = loaded.selectedCategory,
-                            speaker = fallbackSpeaker,
+                            speaker = defaultSp,
                             tone = loaded.selectedTone
                         )
                     }
@@ -133,16 +139,35 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val st = _settings.value
         val list = _speakers.value
         return list.firstOrNull { it.id == st.selectedSpeakerId }
-            ?: VoiceCatalog.pickDefaultSpeaker(list, st.selectedDialect, st.selectedCategory)
+            ?: VoiceCatalog.pickDefaultSpeaker(list, st.selectedDialect, st.selectedCategory, st.preferStudioAiVoice)
     }
 
     fun speakersForCurrentSelection(): List<VoiceSpeaker> {
         val st = _settings.value
         val list = _speakers.value
-        val exact = list.filter { it.dialect == st.selectedDialect && it.category == st.selectedCategory }
+        val preferredEngine = if (st.preferStudioAiVoice) VoiceEngine.GEMINI_STUDIO else VoiceEngine.NUTQ
+        val engineMatches = list.filter {
+            it.engine == preferredEngine && it.dialect == st.selectedDialect && it.category == st.selectedCategory
+        }
         val eleven = list.filter { it.engine == VoiceEngine.ELEVENLABS && it.category == st.selectedCategory }
-        return (exact + eleven).distinctBy { it.id }
-            .ifEmpty { list.filter { it.dialect == st.selectedDialect } }
+        val custom = list.filter { it.engine == VoiceEngine.CUSTOM_SERVER && it.category == st.selectedCategory }
+        return (engineMatches + eleven + custom).distinctBy { it.id }
+            .ifEmpty { list.filter { it.dialect == st.selectedDialect && it.category == st.selectedCategory } }
+    }
+
+    fun setPreferStudioAiVoice(preferStudio: Boolean) {
+        val st = _settings.value
+        val nextSpeaker = VoiceCatalog.pickDefaultSpeaker(
+            _speakers.value,
+            st.selectedDialect,
+            st.selectedCategory,
+            preferStudioAi = preferStudio
+        )
+        _generationError.value = null
+        viewModelScope.launch {
+            prefsStore.setPreferStudioAiVoice(preferStudio)
+            persistSelection(st.selectedDialect, st.selectedCategory, nextSpeaker, st.selectedTone)
+        }
     }
 
     fun onTextChange(value: String) {
@@ -199,7 +224,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun selectDialect(dialect: ArabDialect) {
         val st = _settings.value
-        val nextSpeaker = VoiceCatalog.pickDefaultSpeaker(_speakers.value, dialect, st.selectedCategory)
+        val nextSpeaker = VoiceCatalog.pickDefaultSpeaker(
+            _speakers.value,
+            dialect,
+            st.selectedCategory,
+            st.preferStudioAiVoice
+        )
         if (_textInput.value.isBlank() || ArabDialect.entries.any { it.sampleText == _textInput.value }) {
             _textInput.value = dialect.sampleText
         }
@@ -209,7 +239,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun selectCategory(category: VoiceCategory) {
         val st = _settings.value
-        val nextSpeaker = VoiceCatalog.pickDefaultSpeaker(_speakers.value, st.selectedDialect, category)
+        val nextSpeaker = VoiceCatalog.pickDefaultSpeaker(
+            _speakers.value,
+            st.selectedDialect,
+            category,
+            st.preferStudioAiVoice
+        )
         _generationError.value = null
         persistSelection(st.selectedDialect, category, nextSpeaker, st.selectedTone)
     }
@@ -218,14 +253,21 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val st = _settings.value
         val nextDialect = if (speaker.engine == VoiceEngine.ELEVENLABS) st.selectedDialect else speaker.dialect
         _generationError.value = null
-        persistSelection(nextDialect, speaker.category, speaker, st.selectedTone)
+        viewModelScope.launch {
+            if (speaker.engine == VoiceEngine.GEMINI_STUDIO) {
+                prefsStore.setPreferStudioAiVoice(true)
+            } else if (speaker.engine == VoiceEngine.NUTQ) {
+                prefsStore.setPreferStudioAiVoice(false)
+            }
+            persistSelection(nextDialect, speaker.category, speaker, st.selectedTone)
+        }
     }
 
     fun selectTone(tone: ToneStyle) {
         val st = _settings.value
         val speaker = activeSpeaker()
-        val speed = (speaker.recommendedSpeed + tone.speedDelta).coerceIn(0.75f, 1.35f)
-        val pitch = (speaker.recommendedPitch + tone.pitchDelta).coerceIn(-30, 35)
+        val speed = (speaker.recommendedSpeed + tone.speedDelta).coerceIn(0.80f, 1.25f)
+        val pitch = (speaker.recommendedPitch + tone.pitchDelta).coerceIn(-20, 20)
         _generationError.value = null
         viewModelScope.launch {
             prefsStore.updateSelection(st.selectedDialect, st.selectedCategory, speaker.id, tone, speed, pitch)
@@ -252,8 +294,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         speaker: VoiceSpeaker,
         tone: ToneStyle
     ) {
-        val speed = (speaker.recommendedSpeed + tone.speedDelta).coerceIn(0.75f, 1.35f)
-        val pitch = (speaker.recommendedPitch + tone.pitchDelta).coerceIn(-30, 35)
+        val speed = (speaker.recommendedSpeed + tone.speedDelta).coerceIn(0.80f, 1.25f)
+        val pitch = (speaker.recommendedPitch + tone.pitchDelta).coerceIn(-20, 20)
         viewModelScope.launch {
             prefsStore.updateSelection(dialect, category, speaker.id, tone, speed, pitch)
         }
@@ -299,10 +341,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "AI dialect rewrite failed", e)
-                _aiState.value = AiRewriteState.Error(
-                    e.localizedMessage?.takeIf { it.isNotBlank() }
-                        ?: "تعذّرت الصياغة بالذكاء الاصطناعي. تحقق من الإنترنت وحاول مجدداً."
-                )
+                val msg = e.localizedMessage.orEmpty()
+                val friendly = if (msg.contains("FirebaseApp", ignoreCase = true) || msg.contains("not initialized", ignoreCase = true)) {
+                    "ميزة إعادة الصياغة الذكية تحتاج ربط ملف google-services.json في إعدادات GitHub. يمكنك توليد الصوت مباشرة بالنص كما هو."
+                } else {
+                    msg.ifBlank { "تعذّرت الصياغة بالذكاء الاصطناعي. تحقق من الإنترنت وحاول مجدداً." }
+                }
+                _aiState.value = AiRewriteState.Error(friendly)
             }
         }
     }
@@ -327,7 +372,40 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _generationError.value = null
     }
 
-    fun generateSpeechMp3(skipAutoRewrite: Boolean = false) {
+    private suspend fun synthesizeForSpeaker(
+        text: String,
+        speaker: VoiceSpeaker,
+        st: AppSettings
+    ): SynthesizedAudio {
+        return when (speaker.engine) {
+            VoiceEngine.GEMINI_STUDIO -> geminiTts.synthesizeStudioSpeech(
+                text = text,
+                speaker = speaker,
+                dialect = st.selectedDialect,
+                category = st.selectedCategory,
+                tone = st.selectedTone
+            )
+            VoiceEngine.NUTQ, VoiceEngine.ELEVENLABS, VoiceEngine.CUSTOM_SERVER -> {
+                val mp3Bytes = ttsClient.synthesizeMp3(
+                    text = text,
+                    speaker = speaker,
+                    speed = st.speed,
+                    pitch = st.pitch,
+                    elevenLabsApiKey = st.elevenLabsApiKey,
+                    customServerUrl = st.customServerUrl,
+                    customServerKey = st.customServerKey
+                )
+                SynthesizedAudio(
+                    bytes = mp3Bytes,
+                    mimeType = "audio/mpeg",
+                    fileExtension = "mp3",
+                    engineUsed = speaker.engine.labelAr
+                )
+            }
+        }
+    }
+
+    fun generateSpeech(skipAutoRewrite: Boolean = false) {
         val rawInput = _textInput.value.trim()
         if (rawInput.isBlank()) {
             emitSnackbar("اكتب النص أولاً قبل توليد الصوت")
@@ -368,8 +446,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     } catch (e: Exception) {
                         Log.e(TAG, "Auto dialect rewrite failed before synthesis", e)
                         _aiState.value = AiRewriteState.Idle
-                        _generationError.value =
-                            "تعذّر ترتيب الكلام باللهجة تلقائياً: ${e.localizedMessage ?: "خطأ في الاتصال"}. يمكنك إعادة المحاولة أو التوليد بالنص كما هو."
+                        val msg = e.localizedMessage.orEmpty()
+                        _generationError.value = if (
+                            msg.contains("FirebaseApp", ignoreCase = true) ||
+                            msg.contains("not initialized", ignoreCase = true)
+                        ) {
+                            "إعادة الصياغة التلقائية غير مفعّلة لغياب ملف google-services.json. جرّب التوليد بالنص كما هو عبر محرك MP3 المباشر."
+                        } else {
+                            "تعذّر ترتيب الكلام باللهجة تلقائياً: ${msg.ifBlank { "خطأ في الاتصال" }}. يمكنك إعادة المحاولة أو التوليد بالنص كما هو."
+                        }
                         return@launch
                     }
 
@@ -383,21 +468,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
                 _generationStage.value = GenerationStage.SYNTHESIZING_MP3
 
-                val mp3Bytes = ttsClient.synthesizeMp3(
-                    text = spokenText,
-                    speaker = speaker,
-                    speed = st.speed,
-                    pitch = st.pitch,
-                    elevenLabsApiKey = st.elevenLabsApiKey,
-                    customServerUrl = st.customServerUrl,
-                    customServerKey = st.customServerKey
-                )
+                val audio = synthesizeForSpeaker(spokenText, speaker, st)
 
                 val clipId = UUID.randomUUID().toString().take(8)
-                val (file, durationMs) = AudioStorageAndShare.saveInternalMp3(
+                val (file, durationMs) = AudioStorageAndShare.saveInternalAudio(
                     context = getApplication(),
                     clipId = clipId,
-                    mp3Bytes = mp3Bytes
+                    audioBytes = audio.bytes,
+                    fileExtension = audio.fileExtension
                 )
 
                 val record = VoiceClipRecord(
@@ -412,6 +490,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     speakerBackendId = speaker.backendVoiceId,
                     engineLabel = speaker.engine.labelAr,
                     filePath = file.absolutePath,
+                    mimeType = audio.mimeType,
                     sizeBytes = file.length(),
                     durationMs = durationMs
                 )
@@ -420,18 +499,27 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 prefsStore.saveClips(updated)
                 _latestClip.value = record
                 playClip(record)
+                val formatLabel = audio.fileExtension.uppercase()
                 emitSnackbar(
-                    if (needsRewrite) {
-                        "تم التحويل للهجة ${st.selectedDialect.nameAr} (${st.selectedTone.labelAr}) وتوليد MP3 ✓"
+                    if (speaker.engine == VoiceEngine.GEMINI_STUDIO) {
+                        "تم توليد صوت ستوديو بشري ($formatLabel) بلهجة ${st.selectedDialect.nameAr} ✓"
                     } else {
-                        "تم توليد الصوت MP3 بنجاح ✓"
+                        "تم توليد الصوت ($formatLabel) بنجاح ✓"
                     }
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Speech synthesis failed", e)
-                _generationError.value = e.localizedMessage ?: "حدث خطأ أثناء توليد الصوت MP3"
+                val msg = e.localizedMessage.orEmpty()
+                _generationError.value = if (
+                    speaker.engine == VoiceEngine.GEMINI_STUDIO &&
+                    (msg.contains("FirebaseApp", ignoreCase = true) || msg.contains("not initialized", ignoreCase = true))
+                ) {
+                    "محرك ستوديو بشري (Gemini AI) يحتاج ملف google-services.json في نسخة GitHub. بدّل إلى «MP3 مباشر (نطق)» بالأعلى للعمل فوراً."
+                } else {
+                    msg.ifBlank { "حدث خطأ أثناء توليد الصوت" }
+                }
             } finally {
                 _generationStage.value = GenerationStage.IDLE
             }
@@ -442,7 +530,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val dialect = ArabDialect.fromId(clip.dialectId)
         val category = VoiceCategory.fromId(clip.categoryId)
         val tone = ToneStyle.fromId(clip.toneId)
-        val speaker = VoiceCatalog.pickDefaultSpeaker(_speakers.value, dialect, category)
+        val speaker = VoiceCatalog.pickDefaultSpeaker(
+            _speakers.value,
+            dialect,
+            category,
+            _settings.value.preferStudioAiVoice
+        )
         _textInput.value = clip.originalText.ifBlank { clip.text }
         _lastOriginalText.value = null
         lastConvertedSignature = null
@@ -459,18 +552,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             try {
                 val sample = speaker.dialect.sampleText
-                val bytes = ttsClient.synthesizeMp3(
-                    text = sample,
-                    speaker = speaker,
-                    speed = speaker.recommendedSpeed,
-                    pitch = speaker.recommendedPitch,
-                    elevenLabsApiKey = st.elevenLabsApiKey,
-                    customServerUrl = st.customServerUrl,
-                    customServerKey = st.customServerKey
+                val audio = synthesizeForSpeaker(sample, speaker, st)
+                val temp = File(
+                    getApplication<Application>().cacheDir,
+                    "voice_cache/preview_${speaker.id}.${audio.fileExtension}"
                 )
-                val temp = File(getApplication<Application>().cacheDir, "voice_cache/preview_${speaker.id}.mp3")
                 temp.parentFile?.mkdirs()
-                temp.writeBytes(bytes)
+                temp.writeBytes(audio.bytes)
                 playFile("preview_${speaker.id}", temp)
             } catch (e: CancellationException) {
                 throw e
@@ -489,9 +577,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             try {
                 val fetched = ttsClient.fetchNutqVoices()
+                val gemini = VoiceCatalog.geminiStudioSpeakers
                 val currentEleven = _speakers.value.filter { it.engine == VoiceEngine.ELEVENLABS }
                 val currentCustom = _speakers.value.filter { it.engine == VoiceEngine.CUSTOM_SERVER }
-                _speakers.value = fetched + currentEleven + currentCustom
+                _speakers.value = gemini + fetched + currentEleven + currentCustom
                 if (!silent) {
                     emitSnackbar("تم تحديث أصوات نطق الحقيقية (${fetched.size} خيار)")
                 }
@@ -586,7 +675,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun saveClipMp3ToChosenFolder(clip: VoiceClipRecord) {
+    fun saveClipToChosenFolder(clip: VoiceClipRecord) {
         val source = File(clip.filePath)
         if (!source.exists()) {
             emitSnackbar("ملف الصوت لم يعد موجوداً")
@@ -600,16 +689,18 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
 
+        val ext = AudioStorageAndShare.extensionForMime(clip.mimeType, clip.filePath)
         val dialect = ArabDialect.fromId(clip.dialectId)
         val category = VoiceCategory.fromId(clip.categoryId)
-        val fileName = AudioStorageAndShare.buildSuggestedFileName(dialect, category)
+        val fileName = AudioStorageAndShare.buildSuggestedFileName(dialect, category, ext)
 
         viewModelScope.launch {
-            val result = AudioStorageAndShare.saveMp3ToTreeFolder(
+            val result = AudioStorageAndShare.saveAudioToTreeFolder(
                 context = getApplication(),
                 treeUri = Uri.parse(folderUriRaw),
                 sourceFile = source,
-                desiredFileName = fileName
+                desiredFileName = fileName,
+                mimeType = clip.mimeType
             )
             result.onSuccess { savedUri ->
                 val folderLabel = _settings.value.outputFolderLabel.ifBlank { "المجلد المختار" }
@@ -623,7 +714,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 if (_latestClip.value?.id == clip.id) {
                     _latestClip.value = updated.firstOrNull { it.id == clip.id }
                 }
-                emitSnackbar("تم حفظ MP3 داخل مجلد: $folderLabel ✓")
+                emitSnackbar("تم حفظ ${ext.uppercase()} داخل مجلد: $folderLabel ✓")
             }.onFailure { err ->
                 Log.e(TAG, "Folder save failed", err)
                 pendingFallbackClip = clip
@@ -636,10 +727,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val clip = pendingFallbackClip ?: _latestClip.value ?: return
         pendingFallbackClip = null
         val source = File(clip.filePath)
+        val ext = AudioStorageAndShare.extensionForMime(clip.mimeType, clip.filePath).uppercase()
         viewModelScope.launch {
-            AudioStorageAndShare.saveMp3ToDocumentUri(getApplication(), destinationUri, source)
-                .onSuccess { emitSnackbar("تم حفظ ملف MP3 بنجاح ✓") }
-                .onFailure { emitSnackbar(it.localizedMessage ?: "تعذّر حفظ ملف MP3") }
+            AudioStorageAndShare.saveAudioToDocumentUri(getApplication(), destinationUri, source)
+                .onSuccess { emitSnackbar("تم حفظ ملف $ext بنجاح ✓") }
+                .onFailure { emitSnackbar(it.localizedMessage ?: "تعذّر حفظ ملف الصوت") }
         }
     }
 
@@ -649,7 +741,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             emitSnackbar("ملف الصوت غير متوفر")
             return
         }
-        val ok = AudioStorageAndShare.sendMp3ToTelegram(getApplication(), file, "")
+        val ok = AudioStorageAndShare.sendAudioToTelegram(getApplication(), file, clip.mimeType, "")
         if (!ok) {
             emitSnackbar("تعذّر فتح تليجرام أو قائمة المشاركة")
         }

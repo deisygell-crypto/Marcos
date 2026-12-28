@@ -25,16 +25,6 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Python 3.11 (required by Chaquopy)
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Verify Python 3.11 availability
-        run: |
-          which python3.11 || true
-          python3.11 --version || python3 --version
-
       - name: Restore debug keystore (fixes validateSigningDebug)
         run: |
           if [ -f debug.keystore.base64 ]; then
@@ -63,9 +53,9 @@ jobs:
             echo "Restored app/google-services.json from GitHub secret."
           fi
           if [ -f app/google-services.json ]; then
-            echo "Found app/google-services.json."
+            echo "Found app/google-services.json — Firebase AI Logic enabled."
           else
-            echo "::notice::app/google-services.json not found — PyHost VPS does not require Firebase and will build cleanly."
+            echo "::notice::app/google-services.json not found — skipping Google Services plugin so APK builds cleanly."
           fi
 
       - name: Ensure Android SDK platform 37 is available
@@ -103,7 +93,7 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: PyHostVPS-debug-apk
+          name: SoundEgypt-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
           if-no-files-found: error
@@ -115,9 +105,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="latest-apk"
-          cp app/build/outputs/apk/debug/app-debug.apk PyHostVPS-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk SoundEgypt-debug-apk.apk
           gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
-          gh release create "$TAG" PyHostVPS-debug.apk \
-            --title "PyHost VPS - Debug APK" \
-            --notes "APK مبني بنجاح مع محرك Python 3.11 المعزول (Chaquopy) ومدير VPS عبر SSH/SFTP." \
+          gh release create "$TAG" SoundEgypt-debug-apk.apk \
+            --title "مغير صوت (Sound Egypt) - Debug APK" \
+            --notes "APK تطبيق مغير صوت (com.sound.egypt) للهجات العربية السبع مع إرسال تليجرام وحفظ MP3." \
             --latest

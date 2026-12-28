@@ -132,6 +132,7 @@ fun StudioScreen(
     onSelectCategory: (VoiceCategory) -> Unit,
     onSelectSpeaker: (VoiceSpeaker) -> Unit,
     onSelectTone: (ToneStyle) -> Unit,
+    onToggleStudioEngine: (Boolean) -> Unit,
     onToggleAutoRewrite: (Boolean) -> Unit,
     onTextChange: (String) -> Unit,
     onFillMsaSample: () -> Unit,
@@ -210,8 +211,74 @@ fun StudioScreen(
             }
         }
 
-        // 2. Voice Category Selector (بنت / رجل / طفل / طفلة)
-        SectionCard(title = "٢. نوع الصوت") {
+        // 2. Engine Quality + Voice Category Selector (بنت / رجل / طفل / طفلة)
+        SectionCard(title = "٢. محرك الصوت ونوع المتحدث") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    onClick = { onToggleStudioEngine(true) },
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (settings.preferStudioAiVoice) StudioEmeraldSoft else StudioSurfaceElevated,
+                    border = BorderStroke(
+                        if (settings.preferStudioAiVoice) 1.5.dp else 1.dp,
+                        if (settings.preferStudioAiVoice) StudioEmerald else StudioBorder
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("engine_gemini_studio")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "ستوديو بشري HD",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (settings.preferStudioAiVoice) StudioEmeraldBright else StudioTextPrimary,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "الأكثر واقعية (WAV)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = StudioTextSecondary,
+                            maxLines = 1
+                        )
+                    }
+                }
+                Surface(
+                    onClick = { onToggleStudioEngine(false) },
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (!settings.preferStudioAiVoice) StudioTealSoft else StudioSurfaceElevated,
+                    border = BorderStroke(
+                        if (!settings.preferStudioAiVoice) 1.5.dp else 1.dp,
+                        if (!settings.preferStudioAiVoice) StudioTeal else StudioBorder
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("engine_nutq_mp3")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "MP3 مباشر",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (!settings.preferStudioAiVoice) StudioTeal else StudioTextPrimary,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "سريع وخفيف (نطق)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = StudioTextSecondary,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -500,49 +567,51 @@ fun StudioScreen(
                 )
             }
 
-            // Fine-tuning sliders
-            TextButton(
-                onClick = { showTuning = !showTuning },
-                modifier = Modifier.align(Alignment.Start)
-            ) {
-                Icon(Icons.Filled.Tune, contentDescription = null, modifier = Modifier.size(18.dp), tint = StudioTextSecondary)
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "ضبط السرعة والنبرة (${String.format("%.2fx", settings.speed)} • ${if (settings.pitch >= 0) "+${settings.pitch}" else settings.pitch}%)",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = StudioTextSecondary
-                )
-                Icon(
-                    imageVector = if (showTuning) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                    contentDescription = null,
-                    tint = StudioTextSecondary
-                )
-            }
+            // Fine-tuning sliders (shown for MP3 engines; Gemini Studio handles natural breath & pitch automatically)
+            if (activeSpeaker.engine != com.example.arabvoice.data.VoiceEngine.GEMINI_STUDIO) {
+                TextButton(
+                    onClick = { showTuning = !showTuning },
+                    modifier = Modifier.align(Alignment.Start)
+                ) {
+                    Icon(Icons.Filled.Tune, contentDescription = null, modifier = Modifier.size(18.dp), tint = StudioTextSecondary)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "ضبط السرعة والنبرة (${String.format("%.2fx", settings.speed)} • ${if (settings.pitch >= 0) "+${settings.pitch}" else settings.pitch}%)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StudioTextSecondary
+                    )
+                    Icon(
+                        imageVector = if (showTuning) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        contentDescription = null,
+                        tint = StudioTextSecondary
+                    )
+                }
 
-            AnimatedVisibility(visible = showTuning) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "سرعة الكلام: ${String.format("%.2fx", settings.speed)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = StudioTextPrimary
-                    )
-                    Slider(
-                        value = settings.speed,
-                        onValueChange = onSpeedChange,
-                        valueRange = 0.75f..1.35f,
-                        colors = SliderDefaults.colors(thumbColor = StudioEmerald, activeTrackColor = StudioEmerald)
-                    )
-                    Text(
-                        text = "طبقة النبرة: ${if (settings.pitch >= 0) "+${settings.pitch}" else settings.pitch}%",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = StudioTextPrimary
-                    )
-                    Slider(
-                        value = settings.pitch.toFloat(),
-                        onValueChange = { onPitchChange(it.toInt()) },
-                        valueRange = -25f..30f,
-                        colors = SliderDefaults.colors(thumbColor = StudioTeal, activeTrackColor = StudioTeal)
-                    )
+                AnimatedVisibility(visible = showTuning) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "سرعة الكلام: ${String.format("%.2fx", settings.speed)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = StudioTextPrimary
+                        )
+                        Slider(
+                            value = settings.speed,
+                            onValueChange = onSpeedChange,
+                            valueRange = 0.80f..1.25f,
+                            colors = SliderDefaults.colors(thumbColor = StudioEmerald, activeTrackColor = StudioEmerald)
+                        )
+                        Text(
+                            text = "طبقة النبرة: ${if (settings.pitch >= 0) "+${settings.pitch}" else settings.pitch}% (0% هو الأكثر طبيعية)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = StudioTextPrimary
+                        )
+                        Slider(
+                            value = settings.pitch.toFloat(),
+                            onValueChange = { onPitchChange(it.toInt()) },
+                            valueRange = -20f..20f,
+                            colors = SliderDefaults.colors(thumbColor = StudioTeal, activeTrackColor = StudioTeal)
+                        )
+                    }
                 }
             }
         }
@@ -622,7 +691,7 @@ fun StudioScreen(
                 Text(
                     text = when (generationStage) {
                         GenerationStage.REWRITING_DIALECT -> "١/٢ جاري ترتيب الكلام بلهجة ${settings.selectedDialect.nameAr}..."
-                        GenerationStage.SYNTHESIZING_MP3 -> "٢/٢ جاري توليد الصوت MP3..."
+                        GenerationStage.SYNTHESIZING_MP3 -> if (settings.preferStudioAiVoice) "٢/٢ جاري تسجيل صوت ستوديو بشري..." else "٢/٢ جاري توليد الصوت MP3..."
                         GenerationStage.IDLE -> ""
                     },
                     style = MaterialTheme.typography.titleSmall
@@ -631,7 +700,9 @@ fun StudioScreen(
                 Icon(Icons.Filled.RecordVoiceOver, contentDescription = null, modifier = Modifier.size(22.dp))
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = if (settings.autoDialectRewrite) {
+                    text = if (settings.preferStudioAiVoice) {
+                        "توليد صوت ستوديو بشري (${settings.selectedDialect.nameAr})"
+                    } else if (settings.autoDialectRewrite) {
                         "حوّل للهجة ${settings.selectedDialect.nameAr} وولّد MP3"
                     } else {
                         "توليد الصوت MP3 مباشرة"
@@ -891,8 +962,9 @@ private fun GeneratedClipResultCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val fmt = AudioStorageAndShare.extensionForMime(clip.mimeType, clip.filePath).uppercase()
                     Text(
-                        text = "MP3 • ${AudioStorageAndShare.formatSize(clip.sizeBytes)} • ${AudioStorageAndShare.formatDuration(duration)}",
+                        text = "$fmt • ${AudioStorageAndShare.formatSize(clip.sizeBytes)} • ${AudioStorageAndShare.formatDuration(duration)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = StudioEmeraldBright
                     )
@@ -981,8 +1053,9 @@ private fun GeneratedClipResultCard(
                 ) {
                     Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
+                    val saveFmt = AudioStorageAndShare.extensionForMime(clip.mimeType, clip.filePath).uppercase()
                     Text(
-                        text = if (folderLabel.isNotBlank()) "حفظ MP3" else "حفظ في مجلد",
+                        text = if (folderLabel.isNotBlank()) "حفظ $saveFmt" else "حفظ في مجلد",
                         style = MaterialTheme.typography.labelLarge,
                         maxLines = 1
                     )

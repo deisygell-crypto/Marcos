@@ -248,8 +248,9 @@ private fun ClipHistoryCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val fmt = AudioStorageAndShare.extensionForMime(clip.mimeType, clip.filePath).uppercase()
                     Text(
-                        text = "MP3 • ${AudioStorageAndShare.formatSize(clip.sizeBytes)} • ${AudioStorageAndShare.formatDuration(clip.durationMs)}",
+                        text = "$fmt • ${AudioStorageAndShare.formatSize(clip.sizeBytes)} • ${AudioStorageAndShare.formatDuration(clip.durationMs)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = StudioEmeraldBright
                     )
@@ -296,7 +297,8 @@ private fun ClipHistoryCard(
                 ) {
                     Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("حفظ MP3")
+                    val saveFmt = AudioStorageAndShare.extensionForMime(clip.mimeType, clip.filePath).uppercase()
+                    Text("حفظ $saveFmt")
                 }
             }
         }

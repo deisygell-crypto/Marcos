@@ -28,13 +28,15 @@ object AudioStorageAndShare {
         return dir
     }
 
-    suspend fun saveInternalMp3(
+    suspend fun saveInternalAudio(
         context: Context,
         clipId: String,
-        mp3Bytes: ByteArray
+        audioBytes: ByteArray,
+        fileExtension: String = "mp3"
     ): Pair<File, Int> = withContext(Dispatchers.IO) {
-        val target = File(clipsDir(context), "arabvoice_$clipId.mp3")
-        target.writeBytes(mp3Bytes)
+        val ext = fileExtension.trimStart('.').lowercase().ifBlank { "mp3" }
+        val target = File(clipsDir(context), "soundegypt_$clipId.$ext")
+        target.writeBytes(audioBytes)
         val durationMs = readAudioDurationMs(target)
         target to durationMs
     }
@@ -52,14 +54,23 @@ object AudioStorageAndShare {
         }
     }
 
-    fun buildSuggestedFileName(dialect: ArabDialect, category: VoiceCategory): String {
+    fun buildSuggestedFileName(
+        dialect: ArabDialect,
+        category: VoiceCategory,
+        extension: String = "mp3"
+    ): String {
+        val ext = extension.trimStart('.').lowercase().ifBlank { "mp3" }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        return "notq_${dialect.id}_${category.id}_$stamp.mp3"
+        return "soundegypt_${dialect.id}_${category.id}_$stamp.$ext"
     }
 
-    /**
-     * Resolves a human-friendly Arabic/readable folder label from a persisted SAF tree URI.
-     */
+    fun extensionForMime(mimeType: String, filePath: String = ""): String {
+        return when {
+            mimeType.contains("wav", ignoreCase = true) || filePath.endsWith(".wav", ignoreCase = true) -> "wav"
+            else -> "mp3"
+        }
+    }
+
     fun resolveFolderDisplayName(treeUri: Uri): String {
         return runCatching {
             val docId = DocumentsContract.getTreeDocumentId(treeUri)
@@ -77,23 +88,22 @@ object AudioStorageAndShare {
         }.getOrDefault("المجلد المختار")
     }
 
-    /**
-     * Saves an MP3 file directly inside a user-selected SAF folder (OpenDocumentTree) with zero broad storage permissions.
-     */
-    suspend fun saveMp3ToTreeFolder(
+    suspend fun saveAudioToTreeFolder(
         context: Context,
         treeUri: Uri,
         sourceFile: File,
-        desiredFileName: String
+        desiredFileName: String,
+        mimeType: String
     ): Result<Uri> = withContext(Dispatchers.IO) {
         runCatching {
             if (!sourceFile.exists() || sourceFile.length() == 0L) {
                 throw IllegalStateException("ملف الصوت غير موجود أو فارغ")
             }
 
+            val ext = extensionForMime(mimeType, sourceFile.name)
             val cleanName = desiredFileName
                 .replace(Regex("[\\\\/:*?\"<>|]"), "_")
-                .let { if (it.endsWith(".mp3", ignoreCase = true)) it else "$it.mp3" }
+                .let { if (it.endsWith(".$ext", ignoreCase = true)) it else "$it.$ext" }
 
             val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
             val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId)
@@ -101,24 +111,19 @@ object AudioStorageAndShare {
             val createdUri = DocumentsContract.createDocument(
                 context.contentResolver,
                 parentDocUri,
-                "audio/mpeg",
+                mimeType,
                 cleanName
-            ) ?: throw IllegalStateException("تعذّر إنشاء ملف MP3 داخل المجلد. أعد اختيار المجلد.")
+            ) ?: throw IllegalStateException("تعذّر إنشاء الملف الصوتي داخل المجلد. أعد اختيار المجلد.")
 
             context.contentResolver.openOutputStream(createdUri, "wt")?.use { out ->
-                sourceFile.inputStream().use { input ->
-                    input.copyTo(out)
-                }
+                sourceFile.inputStream().use { input -> input.copyTo(out) }
             } ?: throw IllegalStateException("تعذّر فتح مسار الكتابة في المجلد")
 
             createdUri
         }
     }
 
-    /**
-     * Fallback writer for CreateDocument("audio/mpeg").
-     */
-    suspend fun saveMp3ToDocumentUri(
+    suspend fun saveAudioToDocumentUri(
         context: Context,
         destinationUri: Uri,
         sourceFile: File
@@ -134,10 +139,12 @@ object AudioStorageAndShare {
         }
     }
 
-    /**
-     * Launches Telegram directly with the generated MP3 attached, or falls back to system share sheet.
-     */
-    fun sendMp3ToTelegram(context: Context, file: File, caption: String = ""): Boolean {
+    fun sendAudioToTelegram(
+        context: Context,
+        file: File,
+        mimeType: String = "audio/mpeg",
+        caption: String = ""
+    ): Boolean {
         if (!file.exists()) return false
         val uri = FileProvider.getUriForFile(
             context,
@@ -146,7 +153,7 @@ object AudioStorageAndShare {
         )
 
         val baseIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "audio/mpeg"
+            type = mimeType.ifBlank { "audio/*" }
             putExtra(Intent.EXTRA_STREAM, uri)
             if (caption.isNotBlank()) {
                 putExtra(Intent.EXTRA_TEXT, caption.take(200))
@@ -176,8 +183,7 @@ object AudioStorageAndShare {
             if (launched) return true
         }
 
-        // Fallback safely to chooser if Telegram isn't installed or rejects direct launch
-        val chooser = Intent.createChooser(baseIntent, "إرسال الصوت MP3 إلى تليجرام").apply {
+        val chooser = Intent.createChooser(baseIntent, "إرسال الصوت إلى تليجرام").apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         return runCatching {

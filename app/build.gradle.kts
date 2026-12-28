@@ -5,8 +5,14 @@ plugins {
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.google.devtools.ksp)
   alias(libs.plugins.secrets)
-  alias(libs.plugins.google.services)
   // alias(libs.plugins.chaquopy)
+}
+
+if (file("google-services.json").exists() ||
+  file("src/debug/google-services.json").exists() ||
+  file("src/release/google-services.json").exists()
+) {
+  apply(plugin = "com.google.gms.google-services")
 }
 
 android {

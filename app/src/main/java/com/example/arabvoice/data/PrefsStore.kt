@@ -21,6 +21,8 @@ class PrefsStore(private val context: Context) {
         val CATEGORY = stringPreferencesKey("category")
         val SPEAKER_ID = stringPreferencesKey("speaker_id")
         val TONE = stringPreferencesKey("tone")
+        val PREFER_STUDIO_AI = booleanPreferencesKey("prefer_studio_ai")
+        val MIGRATED_STUDIO_V2 = booleanPreferencesKey("migrated_studio_v2")
         val AUTO_REWRITE = booleanPreferencesKey("auto_rewrite")
         val SPEED = floatPreferencesKey("speed")
         val PITCH = intPreferencesKey("pitch")
@@ -38,6 +40,7 @@ class PrefsStore(private val context: Context) {
             selectedCategory = VoiceCategory.fromId(prefs[Keys.CATEGORY] ?: VoiceCategory.WOMAN.id),
             selectedSpeakerId = prefs[Keys.SPEAKER_ID].orEmpty(),
             selectedTone = ToneStyle.fromId(prefs[Keys.TONE] ?: ToneStyle.NORMAL.id),
+            preferStudioAiVoice = prefs[Keys.PREFER_STUDIO_AI] ?: true,
             autoDialectRewrite = prefs[Keys.AUTO_REWRITE] ?: true,
             speed = prefs[Keys.SPEED] ?: 1.0f,
             pitch = prefs[Keys.PITCH] ?: 0,
@@ -66,6 +69,25 @@ class PrefsStore(private val context: Context) {
             prefs[Keys.SPEED] = speed
             prefs[Keys.PITCH] = pitch
         }
+    }
+
+    suspend fun setPreferStudioAiVoice(enabled: Boolean) {
+        context.arabVoiceDataStore.edit { prefs ->
+            prefs[Keys.PREFER_STUDIO_AI] = enabled
+            prefs[Keys.MIGRATED_STUDIO_V2] = true
+        }
+    }
+
+    suspend fun needsStudioV2Migration(): Boolean {
+        var result = false
+        context.arabVoiceDataStore.edit { prefs ->
+            result = !(prefs[Keys.MIGRATED_STUDIO_V2] ?: false)
+            if (result) {
+                prefs[Keys.MIGRATED_STUDIO_V2] = true
+                prefs[Keys.PREFER_STUDIO_AI] = true
+            }
+        }
+        return result
     }
 
     suspend fun setAutoDialectRewrite(enabled: Boolean) {
@@ -117,6 +139,7 @@ class PrefsStore(private val context: Context) {
                     .put("speakerBackendId", clip.speakerBackendId)
                     .put("engineLabel", clip.engineLabel)
                     .put("filePath", clip.filePath)
+                    .put("mimeType", clip.mimeType)
                     .put("sizeBytes", clip.sizeBytes)
                     .put("durationMs", clip.durationMs)
                     .put("savedFolderUri", clip.savedFolderUri.orEmpty())
@@ -134,6 +157,8 @@ class PrefsStore(private val context: Context) {
             buildList {
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
+                    val path = o.optString("filePath")
+                    val defaultMime = if (path.endsWith(".wav", ignoreCase = true)) "audio/wav" else "audio/mpeg"
                     add(
                         VoiceClipRecord(
                             id = o.optString("id"),
@@ -146,7 +171,8 @@ class PrefsStore(private val context: Context) {
                             speakerName = o.optString("speakerName"),
                             speakerBackendId = o.optString("speakerBackendId"),
                             engineLabel = o.optString("engineLabel"),
-                            filePath = o.optString("filePath"),
+                            filePath = path,
+                            mimeType = o.optString("mimeType", defaultMime),
                             sizeBytes = o.optLong("sizeBytes"),
                             durationMs = o.optInt("durationMs"),
                             savedFolderUri = o.optString("savedFolderUri").takeIf { it.isNotBlank() },
