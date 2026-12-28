@@ -13,11 +13,9 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.LibraryMusic
@@ -184,8 +182,7 @@ private fun ArabVoiceRoot(viewModel: StudioViewModel) {
             bottomBar = {
                 if (!useRail) {
                     NavigationBar(
-                        containerColor = StudioSurface,
-                        modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)
+                        containerColor = StudioSurface
                     ) {
                         AppTab.entries.forEach { tab ->
                             val selected = tab == currentTab

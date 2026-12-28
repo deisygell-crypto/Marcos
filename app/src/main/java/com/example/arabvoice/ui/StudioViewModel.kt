@@ -24,6 +24,7 @@ import com.example.arabvoice.data.VoiceClipRecord
 import com.example.arabvoice.data.VoiceEngine
 import com.example.arabvoice.data.VoiceSpeaker
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
@@ -35,6 +36,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 
@@ -109,7 +111,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 _settings.value = loaded
                 if (!initializedDefaults) {
                     initializedDefaults = true
-                    _latestClip.value = loaded.clips.firstOrNull { File(it.filePath).exists() }
+                    _latestClip.value = withContext(Dispatchers.IO) {
+                        loaded.clips.firstOrNull { File(it.filePath).exists() }
+                    }
                     val migrated = prefsStore.needsStudioV2Migration()
                     val existingSpeaker = _speakers.value.firstOrNull { it.id == loaded.selectedSpeakerId }
                     if (existingSpeaker == null || (migrated && existingSpeaker.engine == VoiceEngine.NUTQ)) {
