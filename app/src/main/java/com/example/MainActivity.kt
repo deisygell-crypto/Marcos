@@ -17,13 +17,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material.icons.outlined.LibraryMusic
-import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -37,10 +38,12 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,39 +58,36 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.arabvoice.configureAppCheck
-import com.example.arabvoice.data.AppTab
-import com.example.arabvoice.data.ArabDialect
-import com.example.arabvoice.data.AudioStorageAndShare
-import com.example.arabvoice.data.VoiceCategory
-import com.example.arabvoice.ui.StudioViewModel
-import com.example.arabvoice.ui.screens.LibraryScreen
-import com.example.arabvoice.ui.screens.StudioScreen
-import com.example.arabvoice.ui.screens.VoicesScreen
-import com.example.ui.theme.ArabVoiceTheme
-import com.example.ui.theme.StudioBg
-import com.example.ui.theme.StudioEmeraldBright
-import com.example.ui.theme.StudioEmeraldSoft
-import com.example.ui.theme.StudioSurface
-import com.example.ui.theme.StudioSurfaceElevated
-import com.example.ui.theme.StudioTeal
-import com.example.ui.theme.StudioTextSecondary
+import com.example.lockphone.data.LockTab
+import com.example.lockphone.ui.VaultViewModel
+import com.example.lockphone.ui.screens.AuthLockScreen
+import com.example.lockphone.ui.screens.DashboardScreen
+import com.example.lockphone.ui.screens.FoldersScreen
+import com.example.lockphone.ui.screens.SettingsScreen
+import com.example.ui.theme.LockPhoneTheme
+import com.example.ui.theme.VaultBg
+import com.example.ui.theme.VaultCyan
+import com.example.ui.theme.VaultElevated
+import com.example.ui.theme.VaultEmerald
+import com.example.ui.theme.VaultEmeraldBright
+import com.example.ui.theme.VaultEmeraldSoft
+import com.example.ui.theme.VaultSurface
+import com.example.ui.theme.VaultTextSecondary
 
 class MainActivity : ComponentActivity() {
-    private val viewModel: StudioViewModel by viewModels()
+    private val viewModel: VaultViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        // STEP 1: Configure App Check with launch intent before any UI, ViewModels, or Firebase calls
-        configureAppCheck(this, intent)
-
         enableEdgeToEdge()
         setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                ArabVoiceTheme {
-                    ArabVoiceRoot(viewModel = viewModel)
+                LockPhoneTheme {
+                    LockPhoneRoot(viewModel = viewModel)
                 }
             }
         }
@@ -96,59 +96,94 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ArabVoiceRoot(viewModel: StudioViewModel) {
+private fun LockPhoneRoot(viewModel: VaultViewModel) {
     val snackbarHostState = remember { SnackbarHostState() }
-    var currentTab by rememberSaveable { mutableStateOf(AppTab.STUDIO) }
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val speakers by viewModel.speakers.collectAsStateWithLifecycle()
-    val textInput by viewModel.textInput.collectAsStateWithLifecycle()
-    val lastOriginalText by viewModel.lastOriginalText.collectAsStateWithLifecycle()
-    val aiState by viewModel.aiState.collectAsStateWithLifecycle()
-    val generationStage by viewModel.generationStage.collectAsStateWithLifecycle()
-    val generationError by viewModel.generationError.collectAsStateWithLifecycle()
-    val isSyncingVoices by viewModel.isSyncingVoices.collectAsStateWithLifecycle()
-    val previewingSpeakerId by viewModel.isPreviewingSpeakerId.collectAsStateWithLifecycle()
-    val latestClip by viewModel.latestClip.collectAsStateWithLifecycle()
-    val playback by viewModel.playback.collectAsStateWithLifecycle()
+    val isSettingsLoaded by viewModel.isSettingsLoaded.collectAsStateWithLifecycle()
+    val isUnlocked by viewModel.isUnlocked.collectAsStateWithLifecycle()
+    val authError by viewModel.authError.collectAsStateWithLifecycle()
+    val isAuthBusy by viewModel.isAuthBusy.collectAsStateWithLifecycle()
+    val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
+    val folderStats by viewModel.folderStats.collectAsStateWithLifecycle()
+    val progress by viewModel.progress.collectAsStateWithLifecycle()
 
-    val activeSpeaker = remember(settings, speakers) { viewModel.activeSpeaker() }
-    val availableSpeakers = remember(settings, speakers) { viewModel.speakersForCurrentSelection() }
+    var currentTab by rememberSaveable { mutableStateOf(LockTab.HOME) }
 
-    val folderPickerLauncher = rememberLauncherForActivityResult(
+    val folderPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
+        viewModel.isLaunchingSystemPicker = false
         if (uri != null) {
-            viewModel.onOutputFolderPicked(uri)
+            viewModel.addProtectedFolder(uri)
         }
     }
 
-    val createAudioLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("audio/*")
-    ) { uri ->
-        if (uri != null) {
-            viewModel.onCreateDocumentPicked(uri)
-        }
+    val openFolderPicker: () -> Unit = {
+        viewModel.isLaunchingSystemPicker = true
+        folderPicker.launch(null)
     }
 
-    BackHandler(enabled = currentTab != AppTab.STUDIO) {
-        currentTab = AppTab.STUDIO
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                viewModel.onAppBackgrounded()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(Unit) {
         viewModel.snackbar.collect { msg -> snackbarHostState.showSnackbar(msg) }
     }
 
-    LaunchedEffect(Unit) {
-        viewModel.requestSaveDocumentFallback.collect { clip ->
-            val ext = AudioStorageAndShare.extensionForMime(clip.mimeType, clip.filePath)
-            val name = AudioStorageAndShare.buildSuggestedFileName(
-                ArabDialect.fromId(clip.dialectId),
-                VoiceCategory.fromId(clip.categoryId),
-                ext
-            )
-            createAudioLauncher.launch(name)
+    if (!isSettingsLoaded) {
+        Surface(color = VaultBg, modifier = Modifier.fillMaxSize()) {
+            Box(contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = VaultEmerald)
+            }
         }
+        return
+    }
+
+    if (!isUnlocked) {
+        Scaffold(
+            contentWindowInsets = WindowInsets.safeDrawing,
+            containerColor = VaultBg,
+            snackbarHost = {
+                SnackbarHost(snackbarHostState) { data ->
+                    Snackbar(
+                        snackbarData = data,
+                        containerColor = VaultElevated,
+                        contentColor = Color.White,
+                        actionColor = VaultCyan
+                    )
+                }
+            }
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                AuthLockScreen(
+                    isSetupMode = !settings.isPasswordSet,
+                    isBusy = isAuthBusy,
+                    errorMessage = authError,
+                    lockoutUntilMs = settings.lockoutUntilMs,
+                    onSetupPassword = viewModel::setupMasterPassword,
+                    onUnlock = viewModel::unlockWithPassword,
+                    onClearError = viewModel::clearAuthError
+                )
+            }
+        }
+        return
+    }
+
+    BackHandler(enabled = currentTab != LockTab.HOME) {
+        currentTab = LockTab.HOME
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -156,14 +191,14 @@ private fun ArabVoiceRoot(viewModel: StudioViewModel) {
 
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
-            containerColor = StudioBg,
+            containerColor = VaultBg,
             snackbarHost = {
                 SnackbarHost(snackbarHostState) { data ->
                     Snackbar(
                         snackbarData = data,
-                        containerColor = StudioSurfaceElevated,
+                        containerColor = VaultElevated,
                         contentColor = Color.White,
-                        actionColor = StudioTeal
+                        actionColor = VaultCyan
                     )
                 }
             },
@@ -176,15 +211,13 @@ private fun ArabVoiceRoot(viewModel: StudioViewModel) {
                             color = Color.White
                         )
                     },
-                    colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = StudioBg)
+                    colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = VaultBg)
                 )
             },
             bottomBar = {
                 if (!useRail) {
-                    NavigationBar(
-                        containerColor = StudioSurface
-                    ) {
-                        AppTab.entries.forEach { tab ->
+                    NavigationBar(containerColor = VaultSurface) {
+                        LockTab.entries.forEach { tab ->
                             val selected = tab == currentTab
                             NavigationBarItem(
                                 selected = selected,
@@ -197,11 +230,11 @@ private fun ArabVoiceRoot(viewModel: StudioViewModel) {
                                 },
                                 label = { Text(tab.labelAr) },
                                 colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = StudioEmeraldBright,
-                                    selectedTextColor = StudioEmeraldBright,
-                                    indicatorColor = StudioEmeraldSoft,
-                                    unselectedIconColor = StudioTextSecondary,
-                                    unselectedTextColor = StudioTextSecondary
+                                    selectedIconColor = VaultEmeraldBright,
+                                    selectedTextColor = VaultEmeraldBright,
+                                    indicatorColor = VaultEmeraldSoft,
+                                    unselectedIconColor = VaultTextSecondary,
+                                    unselectedTextColor = VaultTextSecondary
                                 ),
                                 modifier = Modifier.testTag("nav_${tab.route}")
                             )
@@ -216,8 +249,8 @@ private fun ArabVoiceRoot(viewModel: StudioViewModel) {
                     .padding(innerPadding)
             ) {
                 if (useRail) {
-                    NavigationRail(containerColor = StudioSurface) {
-                        AppTab.entries.forEach { tab ->
+                    NavigationRail(containerColor = VaultSurface) {
+                        LockTab.entries.forEach { tab ->
                             val selected = tab == currentTab
                             NavigationRailItem(
                                 selected = selected,
@@ -230,11 +263,11 @@ private fun ArabVoiceRoot(viewModel: StudioViewModel) {
                                 },
                                 label = { Text(tab.labelAr) },
                                 colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = StudioEmeraldBright,
-                                    selectedTextColor = StudioEmeraldBright,
-                                    indicatorColor = StudioEmeraldSoft,
-                                    unselectedIconColor = StudioTextSecondary,
-                                    unselectedTextColor = StudioTextSecondary
+                                    selectedIconColor = VaultEmeraldBright,
+                                    selectedTextColor = VaultEmeraldBright,
+                                    indicatorColor = VaultEmeraldSoft,
+                                    unselectedIconColor = VaultTextSecondary,
+                                    unselectedTextColor = VaultTextSecondary
                                 )
                             )
                         }
@@ -251,71 +284,39 @@ private fun ArabVoiceRoot(viewModel: StudioViewModel) {
                             .widthIn(max = 700.dp)
                     ) {
                         when (currentTab) {
-                            AppTab.STUDIO -> StudioScreen(
-                                settings = settings,
-                                activeSpeaker = activeSpeaker,
-                                availableSpeakers = availableSpeakers,
-                                textInput = textInput,
-                                lastOriginalText = lastOriginalText,
-                                aiState = aiState,
-                                generationStage = generationStage,
-                                generationError = generationError,
-                                latestClip = latestClip,
-                                playback = playback,
-                                onSelectDialect = viewModel::selectDialect,
-                                onSelectCategory = viewModel::selectCategory,
-                                onSelectSpeaker = viewModel::selectSpeaker,
-                                onSelectTone = viewModel::selectTone,
-                                onToggleStudioEngine = viewModel::setPreferStudioAiVoice,
-                                onToggleAutoRewrite = viewModel::setAutoDialectRewrite,
-                                onTextChange = viewModel::onTextChange,
-                                onFillMsaSample = viewModel::fillMsaSample,
-                                onFillSample = viewModel::fillDialectSample,
-                                onClearText = viewModel::clearText,
-                                onRevertOriginal = viewModel::revertToOriginalText,
-                                onRewriteAi = viewModel::rewriteWithAi,
-                                onApplyAi = viewModel::applyAiRewrite,
-                                onDismissAi = viewModel::dismissAiState,
-                                onGenerateMp3 = viewModel::generateSpeech,
-                                onDismissGenerationError = viewModel::dismissGenerationError,
-                                onSpeedChange = viewModel::updateSpeed,
-                                onPitchChange = viewModel::updatePitch,
-                                onTogglePlay = viewModel::togglePlayClip,
-                                onSeek = viewModel::seekTo,
-                                onSendTelegram = viewModel::sendToTelegram,
-                                onSaveMp3 = viewModel::saveClipToChosenFolder,
-                                onPickFolder = { folderPickerLauncher.launch(null) },
-                                onOpenVoicesTab = { currentTab = AppTab.VOICES }
+                            LockTab.HOME -> DashboardScreen(
+                                folders = folderStats,
+                                latestLog = settings.logs.firstOrNull(),
+                                progress = progress,
+                                isScanning = isScanning,
+                                onAddFolder = openFolderPicker,
+                                onRefresh = viewModel::refreshAllStats,
+                                onEncryptAll = viewModel::encryptAllFolders,
+                                onDecryptAll = viewModel::decryptAllFolders,
+                                onCancelOp = viewModel::cancelActiveOperation,
+                                onOpenFoldersTab = { currentTab = LockTab.FOLDERS },
+                                onLockAppNow = viewModel::lockNow
                             )
 
-                            AppTab.VOICES -> VoicesScreen(
-                                settings = settings,
-                                speakers = speakers,
-                                activeSpeakerId = activeSpeaker.id,
-                                isSyncing = isSyncingVoices,
-                                previewingSpeakerId = previewingSpeakerId,
-                                onSyncNutq = { viewModel.syncNutqVoices(silent = false) },
-                                onSelectSpeaker = {
-                                    viewModel.selectSpeaker(it)
-                                    currentTab = AppTab.STUDIO
-                                },
-                                onPreviewSpeaker = viewModel::previewSpeaker,
-                                onSaveElevenLabs = viewModel::saveAndSyncElevenLabs,
-                                onSaveCustomServer = viewModel::saveCustomServer
+                            LockTab.FOLDERS -> FoldersScreen(
+                                folders = folderStats,
+                                isBusy = progress.isRunning,
+                                isScanning = isScanning,
+                                onAddFolder = openFolderPicker,
+                                onRefresh = viewModel::refreshAllStats,
+                                onEncryptFolder = viewModel::encryptSingleFolder,
+                                onDecryptFolder = viewModel::decryptSingleFolder,
+                                onRemoveFolder = viewModel::removeFolder
                             )
 
-                            AppTab.LIBRARY -> LibraryScreen(
+                            LockTab.SETTINGS -> SettingsScreen(
                                 settings = settings,
-                                playback = playback,
-                                onPickFolder = { folderPickerLauncher.launch(null) },
-                                onTogglePlay = viewModel::togglePlayClip,
-                                onReloadInStudio = {
-                                    viewModel.loadClipIntoStudio(it)
-                                    currentTab = AppTab.STUDIO
-                                },
-                                onSendTelegram = viewModel::sendToTelegram,
-                                onSaveMp3 = viewModel::saveClipToChosenFolder,
-                                onDelete = viewModel::deleteClip
+                                totalEncryptedCount = folderStats.sumOf { it.encryptedCount },
+                                onToggleAutoLock = viewModel::toggleAutoLock,
+                                onToggleHideNames = viewModel::toggleHideFileNames,
+                                onChangePassword = viewModel::changeMasterPassword,
+                                onLockNow = viewModel::lockNow,
+                                onClearLogs = viewModel::clearLogs
                             )
                         }
                     }
@@ -325,8 +326,8 @@ private fun ArabVoiceRoot(viewModel: StudioViewModel) {
     }
 }
 
-private fun tabIcon(tab: AppTab, selected: Boolean): ImageVector = when (tab) {
-    AppTab.STUDIO -> if (selected) Icons.Filled.Mic else Icons.Outlined.Mic
-    AppTab.VOICES -> if (selected) Icons.Filled.GraphicEq else Icons.Outlined.GraphicEq
-    AppTab.LIBRARY -> if (selected) Icons.Filled.LibraryMusic else Icons.Outlined.LibraryMusic
+private fun tabIcon(tab: LockTab, selected: Boolean): ImageVector = when (tab) {
+    LockTab.HOME -> if (selected) Icons.Filled.Lock else Icons.Outlined.Lock
+    LockTab.FOLDERS -> if (selected) Icons.Filled.FolderOpen else Icons.Outlined.FolderOpen
+    LockTab.SETTINGS -> if (selected) Icons.Filled.Settings else Icons.Outlined.Settings
 }

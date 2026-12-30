@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "SoundEgypt"
+rootProject.name = "LockPhone"
 
 include(":app")

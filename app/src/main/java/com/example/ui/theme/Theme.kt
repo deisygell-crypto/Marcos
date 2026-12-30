@@ -4,36 +4,36 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 
-private val ArabVoiceDarkScheme = darkColorScheme(
-    primary = StudioEmerald,
-    onPrimary = StudioBg,
-    primaryContainer = StudioEmeraldSoft,
-    onPrimaryContainer = StudioEmeraldBright,
-    secondary = StudioTeal,
-    onSecondary = StudioBg,
-    secondaryContainer = StudioTealSoft,
-    onSecondaryContainer = StudioTeal,
-    tertiary = StudioAmber,
-    onTertiary = StudioBg,
-    tertiaryContainer = StudioAmberSoft,
-    onTertiaryContainer = StudioAmber,
-    background = StudioBg,
-    onBackground = StudioTextPrimary,
-    surface = StudioSurface,
-    onSurface = StudioTextPrimary,
-    surfaceVariant = StudioSurfaceElevated,
-    onSurfaceVariant = StudioTextSecondary,
-    outline = StudioBorder,
-    error = StudioDanger,
-    onError = StudioTextPrimary,
-    errorContainer = StudioDangerSoft,
-    onErrorContainer = StudioDanger
+private val LockPhoneDarkScheme = darkColorScheme(
+    primary = VaultEmerald,
+    onPrimary = VaultBg,
+    primaryContainer = VaultEmeraldSoft,
+    onPrimaryContainer = VaultEmeraldBright,
+    secondary = VaultCyan,
+    onSecondary = VaultBg,
+    secondaryContainer = VaultCyanSoft,
+    onSecondaryContainer = VaultCyan,
+    tertiary = VaultAmber,
+    onTertiary = VaultBg,
+    tertiaryContainer = VaultAmberSoft,
+    onTertiaryContainer = VaultAmber,
+    background = VaultBg,
+    onBackground = VaultTextPrimary,
+    surface = VaultSurface,
+    onSurface = VaultTextPrimary,
+    surfaceVariant = VaultElevated,
+    onSurfaceVariant = VaultTextSecondary,
+    outline = VaultBorder,
+    error = VaultDanger,
+    onError = VaultTextPrimary,
+    errorContainer = VaultDangerSoft,
+    onErrorContainer = VaultDanger
 )
 
 @Composable
-fun ArabVoiceTheme(content: @Composable () -> Unit) {
+fun LockPhoneTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = ArabVoiceDarkScheme,
+        colorScheme = LockPhoneDarkScheme,
         typography = StudioTypography,
         content = content
     )

@@ -2,28 +2,26 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val StudioBg = Color(0xFF0B1224)
-val StudioSurface = Color(0xFF121B31)
-val StudioSurfaceElevated = Color(0xFF1A2643)
-val StudioSurfaceCard = Color(0xFF15203A)
-val StudioBorder = Color(0xFF263557)
+// Obsidian-Titanium-Emerald Vault Palette (matches sampled #050E1F launcher icon)
+val VaultBg = Color(0xFF050E1F)
+val VaultSurface = Color(0xFF0B162C)
+val VaultCard = Color(0xFF101E38)
+val VaultElevated = Color(0xFF162848)
+val VaultBorder = Color(0xFF21375E)
 
-val StudioEmerald = Color(0xFF10B981)
-val StudioEmeraldBright = Color(0xFF34D399)
-val StudioEmeraldSoft = Color(0xFF103830)
+val VaultEmerald = Color(0xFF10B981)
+val VaultEmeraldBright = Color(0xFF34D399)
+val VaultEmeraldSoft = Color(0xFF0A2E2A)
 
-val StudioTeal = Color(0xFF2DD4BF)
-val StudioTealSoft = Color(0xFF12363A)
+val VaultCyan = Color(0xFF22D3EE)
+val VaultCyanSoft = Color(0xFF0B2A3A)
 
-val StudioAmber = Color(0xFFF59E0B)
-val StudioAmberSoft = Color(0xFF382912)
+val VaultAmber = Color(0xFFF59E0B)
+val VaultAmberSoft = Color(0xFF31240E)
 
-val StudioTelegram = Color(0xFF29A9EB)
-val StudioTelegramSoft = Color(0xFF123047)
+val VaultDanger = Color(0xFFEF4444)
+val VaultDangerSoft = Color(0xFF331419)
 
-val StudioDanger = Color(0xFFF43F5E)
-val StudioDangerSoft = Color(0xFF3C1925)
-
-val StudioTextPrimary = Color(0xFFF4F7FD)
-val StudioTextSecondary = Color(0xFF9CB0D4)
-val StudioTextMuted = Color(0xFF6F84AA)
+val VaultTextPrimary = Color(0xFFF3F7FC)
+val VaultTextSecondary = Color(0xFF9FB0C8)
+val VaultTextMuted = Color(0xFF6A7D9B)
